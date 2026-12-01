@@ -27,9 +27,10 @@ fibersight/             the GUI app
     sidebar/            data directory, scale calibration, ROI crop, settings, run controls
     center/             image viewer (scale drawing, overlays), depth/seg/results tabs
 ml/                     research code (Connor), run from the repo root
-  model/                SAM / ViT architectures
-  shf/                  Symmetrical Hierarchical Forest patchify
-  train/                train_comparison.py, energy_monitor.py
+  model/                Texture-SHF (shf_exp) backbones: SAM, ViT, Swin/SwinV2, DINOv3, RF-DETR
+  shf/                  Texture-SHF Morton-ordered QuadTree + GPU roi_align patchify
+  train/                train_comparison.py (train_shf.py), train_classification.py, energy_monitor.py
+  infer_images.py           unified image inference CLI & API (segmentation & classification)
   sam_infer_diameters.py    image → mask → polygons → diameters (CLI)
   sam_polygon_diameters.py  mask/polygon → diameters (CLI, library for the above)
   yolo_to_mask.py, tile_generator.py   dataset prep
@@ -63,7 +64,15 @@ uv sync --extra train            # or --extra inference for the inference CLIs o
 
 All commands run from the repo root.
 
-**End-to-end inference**: a trained checkpoint on raw images; writes masks, polygon
+**Unified image inference (segmentation & classification):** auto-detects task, model,
+SHF method, coverage, and class names directly from the checkpoint:
+
+```bash
+python -m ml.infer_images --input path/to/images --weights path/to/best_model_sam.pth --output-dir seg_preds --draw-quadtree
+python -m ml.infer_images --input path/to/images --weights path/to/best_model_vit.pth --output-dir cls_preds --recursive
+```
+
+**End-to-end fiber diameter inference**: a trained checkpoint on raw images; writes masks, polygon
 JSON, overlays and diameter CSVs:
 
 ```bash
@@ -83,13 +92,19 @@ python -m ml.sam_polygon_diameters --input path/to/masks --output_csv polygon_di
 python -m ml.sam_polygon_diameters --input path/to/masks --methods all --instances_csv polygon_instances.csv --per_polygon_stats_csv polygon_stats.csv --per_image_stats_csv image_stats.csv
 ```
 
-**Dataset prep and training:**
+**Dataset prep and training (Texture-SHF `shf_exp` protocol — segmentation & classification):**
 
 ```bash
 python ml/yolo_to_mask.py --image-dir data/images --label-dir data/labels --output-dir data/masks
 python ml/tile_generator.py --img_dir data/images --mask_dir data/masks --tile_size 1024 --no-gui
-python ml/train/train_comparison.py --method canny --image-dir data/images/tiles_output/images --mask-dir data/images/tiles_output/masks --coverage 0.5 --mixed-precision bf16
+
+# Segmentation training
+python ml/train/train_comparison.py --model sam --method bth --image-dir data/images/tiles_output/images --mask-dir data/images/tiles_output/masks --coverage 0.30 --extract-on gpu --mixed-precision auto
+
+# Classification training (folder, filename, or mask_presence labels)
+python ml/train/train_classification.py --model vit --method bth --data-dir data/cls_images --label-mode folder --coverage 0.30 --extract-on gpu --mixed-precision auto
 ```
 
-`train_comparison.py` supports `--val-split`, `--test-split`, `--patience`, `--resume`,
-and multi-GPU via `accelerate launch`. See `ml/batch-run.sh` for the cluster job.
+Both `train_comparison.py` (also invocable via `ml/train/train_shf.py`) and `train_classification.py` support
+`--model {sam,vit,swin,swinv2,dinov3,rfdetr}`, `--method {base,canny,bth,wavelet,localvar,psd,intensity,uniform}`,
+`--backbone-scale {light,small,base}`, `--val-split`, `--test-split`, `--patience`, `--resume`, and multi-GPU (`train_comparison.py` via `accelerate launch`). See `ml/batch-run.sh` for the cluster job.
