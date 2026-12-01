@@ -1,24 +1,27 @@
 import argparse
+from contextlib import nullcontext
 import json
-import re
 from pathlib import Path
+import re
 
 import cv2
 import numpy as np
+from PIL import Image
+from timm.data.constants import IMAGENET_DEFAULT_MEAN, IMAGENET_DEFAULT_STD
+from timm.layers import DropPath, Mlp
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from PIL import Image
-from timm.data.constants import IMAGENET_DEFAULT_MEAN, IMAGENET_DEFAULT_STD
 
-from ml.model.sam import SHFSAMEncoder
-from ml.shf.shf import FixedQuadTree
-
-try:
-    from scripts.depth_anything_remover import DepthAnythingPredictor
-    HAS_DEPTH_ANYTHING = True
-except ImportError:
-    HAS_DEPTH_ANYTHING = False
+from ml.model.dino import build_dino_model_exp
+from ml.model.rfdetr import build_rfdetr_model_exp
+from ml.model.sam import SHFSAMEncoderExp, create_sam_b_variant
+from ml.model.swin import build_swin_shf_model_exp
+from ml.model.vit import (
+    GDTModelWrapperExp,
+    SHFVisionTransformerExp,
+    resolve_backbone_dims,
+)
 from ml.sam_polygon_diameters import (
     compute_metrics,
     draw_measurements,
@@ -31,9 +34,95 @@ from ml.sam_polygon_diameters import (
     serialize_rows,
     threshold_mask,
 )
+from ml.shf.shf import (
+    ALL_SHF_METHODS,
+    ImagePatchify,
+    extract_shf_patches_from_image,
+    snap_fixed_length,
+)
+from ml.train.train_comparison import (
+    BaseModelWrapper,
+    BaseSwinWrapper,
+    _build_base_swin_segnet,
+    _resolve_swin_root,
+    extract_uniform_patches,
+    reconstruct_batch_preds,
+)
+
+try:
+    from scripts.depth_anything_remover import DepthAnythingPredictor
+    HAS_DEPTH_ANYTHING = True
+except ImportError:
+    HAS_DEPTH_ANYTHING = False
 
 
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp"}
+SUPPORTED_MODELS = ("sam", "vit", "swin", "swinv2", "dinov3", "rfdetr")
+
+
+class _LegacyPosEmbed(nn.Module):
+    """Compatibility positional embedding for pre-shf_exp 3D checkpoints."""
+
+    def __init__(self, embed_dim: int, img_size: float = 1024.0):
+        super().__init__()
+        self.img_size = float(img_size)
+        self.proj = nn.Sequential(
+            nn.Linear(3, embed_dim // 2),
+            nn.GELU(),
+            nn.Linear(embed_dim // 2, embed_dim),
+        )
+
+    def forward(self, positions: torch.Tensor, sizes: torch.Tensor) -> torch.Tensor:
+        pos_norm = positions / self.img_size
+        sizes_norm = sizes.unsqueeze(-1) / self.img_size
+        return self.proj(torch.cat([pos_norm, sizes_norm], dim=-1))
+
+
+class _LegacySAMBlock(nn.Module):
+    def __init__(self, dim: int, num_heads: int, mlp_ratio: float = 4.0, drop_path: float = 0.0):
+        super().__init__()
+        from ml.model.sam import Attention
+
+        self.norm1 = nn.LayerNorm(dim)
+        self.attn = Attention(dim, num_heads=num_heads, qkv_bias=True, use_rel_pos=False)
+        self.drop_path1 = DropPath(drop_path) if drop_path > 0.0 else nn.Identity()
+        self.norm2 = nn.LayerNorm(dim)
+        self.mlp = Mlp(in_features=dim, hidden_features=int(dim * mlp_ratio), act_layer=nn.GELU)
+        self.drop_path2 = DropPath(drop_path) if drop_path > 0.0 else nn.Identity()
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        x = x + self.drop_path1(self.attn(self.norm1(x)))
+        x = x + self.drop_path2(self.mlp(self.norm2(x)))
+        return x
+
+
+class _LegacySHFSAMEncoder(nn.Module):
+    """Backward-compatibility loader for pre-shf_exp SAM checkpoints."""
+
+    def __init__(self, img_size: int = 1024, patch_size: int = 16, embed_dim: int = 768, depth: int = 12, num_heads: int = 12):
+        super().__init__()
+        self.embed_dim = embed_dim
+        self.patch_size = patch_size
+        self.img_size = img_size
+        self.patch_embed = nn.Linear(3 * patch_size * patch_size, embed_dim)
+        self.dynamic_pos_embed = _LegacyPosEmbed(embed_dim, img_size)
+        self.cls_token = nn.Parameter(torch.zeros(1, 1, embed_dim))
+        self.cls_pos_embed = nn.Parameter(torch.zeros(1, 1, embed_dim))
+        self.pos_drop = nn.Dropout(0.0)
+        dpr = [x.item() for x in torch.linspace(0, 0.1, depth)]
+        self.blocks = nn.Sequential(*[_LegacySAMBlock(embed_dim, num_heads, drop_path=dpr[i]) for i in range(depth)])
+        self.norm = nn.LayerNorm(embed_dim)
+
+    def forward_features(self, batch_dict: dict) -> torch.Tensor:
+        x = self.patch_embed(batch_dict["patches"].flatten(2))
+        x = x + self.dynamic_pos_embed(batch_dict["positions"], batch_dict["sizes"])
+        cls = (self.cls_token + self.cls_pos_embed).expand(x.shape[0], -1, -1)
+        x = self.pos_drop(torch.cat([cls, x], dim=1))
+        B, L, C = x.shape
+        x = x.view(B, 1, L, C)
+        for blk in self.blocks:
+            x = blk(x)
+        return self.norm(x.view(B, L, C))
 
 
 def get_scaling_params(arr):
@@ -94,89 +183,103 @@ def enforce_len(arr, target_len):
     return arr
 
 
-def build_edge_map(image_rgb, method, blur_ksize, canny_t1):
-    if blur_ksize % 2 == 0:
-        blur_ksize += 1
+def build_inference_batch(
+    image_rgb: np.ndarray,
+    device: torch.device,
+    args,
+) -> dict:
+    """
+    Build a single-image inference batch following the Texture-SHF `shf_exp` protocol.
+    Supports dense pixel-space `base`, uniform patch `base` (DINOv3), GPU `roi_align`
+    extraction, and CPU `INTER_AREA` fallback.
+    """
+    model_choice = args.model.lower()
+    method = args.method.lower()
+    P = args.patch_size
+    fixed_length = args.fixed_length
 
-    gray = cv2.cvtColor(image_rgb, cv2.COLOR_RGB2GRAY)
-    blurred = cv2.GaussianBlur(gray, (blur_ksize, blur_ksize), 0)
+    is_base_pixel = (method == "base" and model_choice in ("sam", "vit", "swin", "swinv2", "rfdetr"))
+    full_img_t = (
+        torch.from_numpy(np.ascontiguousarray(image_rgb.transpose(2, 0, 1)))
+        .to(device=device, non_blocking=True)
+        .float()
+        .div_(255.0)
+        .unsqueeze(0)
+    )
 
-    if method == "canny":
-        edges = cv2.Canny(blurred, canny_t1, canny_t1 * 2)
-    else:
-        raise ValueError(f"Unsupported method: {method}")
+    if is_base_pixel:
+        return {"full_image": full_img_t}
 
-    return edges
+    if method == "base":
+        dummy_mask = np.zeros(image_rgb.shape[:2], dtype=np.uint8)
+        img_patches, _, seq_sizes, seq_pos, coords = extract_uniform_patches(image_rgb, dummy_mask, patch_size=P)
+        img_patches = enforce_len(img_patches, fixed_length)
+        coords = enforce_len(coords, fixed_length)
+        seq_sizes = enforce_len(seq_sizes, fixed_length)
+        seq_pos = enforce_len(seq_pos, fixed_length)
 
+        patches_t = torch.from_numpy(img_patches).permute(0, 3, 1, 2).float().to(device)
+        mean = torch.tensor(IMAGENET_DEFAULT_MEAN, device=device).view(1, 3, 1, 1)
+        std = torch.tensor(IMAGENET_DEFAULT_STD, device=device).view(1, 3, 1, 1)
+        patches_t = (patches_t / 255.0 - mean) / std
+        return {
+            "patches": patches_t.unsqueeze(0),
+            "positions": torch.from_numpy(seq_pos).unsqueeze(0).float().to(device),
+            "sizes": torch.from_numpy(seq_sizes).unsqueeze(0).float().to(device),
+            "coords": torch.from_numpy(coords).unsqueeze(0).float().to(device),
+            "full_image": full_img_t,
+        }
 
-def build_inference_batch(image_rgb, fixed_length, patch_size, method, blur_ksize, canny_t1):
-    edges = build_edge_map(image_rgb, method, blur_ksize, canny_t1)
-    qdt = FixedQuadTree(edges, fixed_length=fixed_length)
-    seq_patches, seq_sizes, seq_pos = qdt.serialize(image_rgb, patch_size, 3)
-    coords = np.array([node[0].get_coord() for node in qdt.nodes], dtype=np.float32)
+    fixed_threshold = args.canny_t1 if (method == "canny" and args.texture_threshold is None) else args.texture_threshold
+    patchifier = ImagePatchify(
+        fixed_length=fixed_length,
+        patch_size=P,
+        num_channels=3,
+        is_train=False,
+        method=method,
+        invert=args.inv,
+        fixed_threshold=fixed_threshold,
+        score_mode=args.score_mode,
+        continuous_saliency=args.continuous_saliency,
+        blur_ksize=args.blur_ksize,
+    )
 
-    patches = np.stack(seq_patches, axis=0).astype(np.float32)
-    seq_sizes = np.array(seq_sizes, dtype=np.float32)
-    seq_pos = np.array(seq_pos, dtype=np.float32)
+    if args.extract_on == "gpu":
+        coords, seq_sizes, seq_pos, _, _ = patchifier(image_rgb, return_patches=False)
+        coords_t = torch.from_numpy(coords).unsqueeze(0).float().to(device)
+        sizes_t = torch.from_numpy(seq_sizes).unsqueeze(0).float().to(device)
+        pos_t = torch.from_numpy(seq_pos).unsqueeze(0).float().to(device)
+        patches_t, _ = extract_shf_patches_from_image(
+            images=full_img_t,
+            coords=coords_t,
+            patch_size=P,
+            imagenet_norm=True,
+            masks=None,
+        )
+        return {
+            "patches": patches_t,
+            "positions": pos_t,
+            "sizes": sizes_t,
+            "coords": coords_t,
+            "full_image": full_img_t,
+        }
 
-    patches = enforce_len(patches, fixed_length)
-    coords = enforce_len(coords, fixed_length)
-    seq_sizes = enforce_len(seq_sizes, fixed_length)
-    seq_pos = enforce_len(seq_pos, fixed_length)
+    seq_patches, _, _, qdt, _ = patchifier(image_rgb, return_patches=True)
+    coords, seq_sizes, seq_pos = qdt.get_geometry()
+    patches = enforce_len(np.stack(seq_patches, axis=0).astype(np.float32), fixed_length)
 
-    patches_t = torch.from_numpy(patches).permute(0, 3, 1, 2).float()
-    mean = torch.tensor(IMAGENET_DEFAULT_MEAN).view(1, 3, 1, 1)
-    std = torch.tensor(IMAGENET_DEFAULT_STD).view(1, 3, 1, 1)
+    patches_t = torch.from_numpy(patches).permute(0, 3, 1, 2).float().to(device)
+    mean = torch.tensor(IMAGENET_DEFAULT_MEAN, device=device).view(1, 3, 1, 1)
+    std = torch.tensor(IMAGENET_DEFAULT_STD, device=device).view(1, 3, 1, 1)
     patches_t = (patches_t / 255.0 - mean) / std
 
     return {
         "patches": patches_t.unsqueeze(0),
-        "positions": torch.from_numpy(seq_pos).unsqueeze(0).float(),
-        "sizes": torch.from_numpy(seq_sizes).unsqueeze(0).float(),
-        "coords": torch.from_numpy(coords).unsqueeze(0).float(),
+        "positions": torch.from_numpy(seq_pos).unsqueeze(0).float().to(device),
+        "sizes": torch.from_numpy(seq_sizes).unsqueeze(0).float().to(device),
+        "coords": torch.from_numpy(coords).unsqueeze(0).float().to(device),
+        "full_image": full_img_t,
     }
-
-
-class GDTModelWrapper(nn.Module):
-    def __init__(self, encoder, patch_size=16):
-        super().__init__()
-        self.encoder = encoder
-        self.embed_dim = encoder.embed_dim
-        self.patch_size = patch_size
-        self.mask_decoder = nn.Linear(self.embed_dim, patch_size * patch_size)
-
-    def forward(self, batch_dict):
-        x = self.encoder.forward_features(batch_dict)
-        patch_tokens = x[:, 1:, :]
-        bsz, count, _ = patch_tokens.shape
-        patch = self.patch_size
-        logits = self.mask_decoder(patch_tokens)
-        return {"logits": logits.view(bsz, count, 1, patch, patch)}
-
-
-def reconstruct_batch_preds(probs, coords, target_size):
-    batch, count, _, patch, _ = probs.shape
-    preds = torch.zeros((batch, target_size, target_size), device=probs.device)
-    for b in range(batch):
-        b_coords = coords[b].long()
-        b_probs = probs[b, :, 0]
-        valid = (b_coords[:, 1] > b_coords[:, 0]) & (b_coords[:, 3] > b_coords[:, 2])
-        b_coords = b_coords[valid]
-        b_probs = b_probs[valid]
-        for i in range(b_coords.shape[0]):
-            x1, x2, y1, y2 = b_coords[i]
-            p = b_probs[i]
-            if (x2 - x1) == patch and (y2 - y1) == patch:
-                preds[b, y1:y2, x1:x2] = p
-            else:
-                resized = F.interpolate(
-                    p.unsqueeze(0).unsqueeze(0),
-                    size=(int(y2 - y1), int(x2 - x1)),
-                    mode="bilinear",
-                    align_corners=False,
-                ).squeeze(0).squeeze(0)
-                preds[b, y1:y2, x1:x2] = resized
-    return preds
 
 
 def resolve_device(device_arg):
@@ -185,41 +288,63 @@ def resolve_device(device_arg):
     return torch.device(device_arg)
 
 
+def _autocast_ctx(device: torch.device, mixed_precision: str):
+    if device.type != "cuda" or mixed_precision == "no":
+        return nullcontext()
+    if mixed_precision == "auto":
+        dt = torch.bfloat16 if (hasattr(torch.cuda, "is_bf16_supported") and torch.cuda.is_bf16_supported()) else torch.float16
+    elif mixed_precision == "bf16":
+        dt = torch.bfloat16
+    else:
+        dt = torch.float16
+    return torch.amp.autocast("cuda", dtype=dt)
+
+
 def find_default_weights():
-    candidates = sorted(Path("SEM_comp").glob("**/best_model_sam.pth"))
-    if not candidates:
-        candidates = sorted(Path("SEM_comp").glob("**/best_model.pth"))
-    return candidates[0] if candidates else None
+    search_roots = [Path("weights/fiber_segmentation"), Path("SEM_comp"), Path("ml/train/SEM-SAM"), Path("output_comparison")]
+    patterns = ("**/best_model_*.pth", "**/best_model.pth")
+    for root in search_roots:
+        if not root.exists():
+            continue
+        for pat in patterns:
+            candidates = sorted(root.glob(pat))
+            if candidates:
+                return candidates[0]
+    return None
 
 
-def infer_params_from_weights(weights_path):
+def infer_params_from_weights(weights_path: Path):
+    model_name = None
     method = None
     coverage = None
     for part in weights_path.parts[::-1]:
         lowered = part.lower()
+        if model_name is None:
+            for m_cand in ("swinv2", "swin", "dinov3", "rfdetr", "vit", "sam"):
+                if re.search(rf"(^|[_\-]){m_cand}([_\-\.]|$)", lowered):
+                    model_name = m_cand
+                    break
         if method is None:
-            if "canny" in lowered:
-                method = "canny"
+            for meth_cand in ("localvar", "wavelet", "intensity", "uniform", "canny", "bth", "psd", "base"):
+                if re.search(rf"(^|[_\-]){meth_cand}([_\-\.]|$)", lowered) or meth_cand in lowered:
+                    method = meth_cand
+                    break
         if coverage is None:
-            # Match cov0.3 or cov_0.3
             match = re.search(r"cov_?(\d+\.?\d*)", lowered)
             if match:
                 coverage = float(match.group(1))
-    return method, coverage
+    return model_name, method, coverage
 
 
-def derive_fixed_length(target_size, patch_size, coverage, method):
+def derive_fixed_length(target_size: int, patch_size: int, coverage: float, method: str) -> int:
     if method == "base":
         return (target_size // patch_size) ** 2
     raw_length = int((target_size * target_size * coverage) // (patch_size ** 2))
-    fixed_length = max((raw_length // 16) * 16, 1)
-    while (fixed_length - 1) % 3 != 0:
-        fixed_length += 1
-    return fixed_length
+    return snap_fixed_length(raw_length, min_length=16)
 
 
 def load_checkpoint_bundle(weights_path):
-    bundle = torch.load(weights_path, map_location="cpu")
+    bundle = torch.load(weights_path, map_location="cpu", weights_only=False)
     ckpt_args = {}
 
     if isinstance(bundle, dict) and "model_state" in bundle:
@@ -240,16 +365,137 @@ def load_checkpoint_bundle(weights_path):
     return normalized_state, ckpt_args
 
 
-def load_model(state_dict, target_size, patch_size, device):
-    encoder = SHFSAMEncoder(
-        img_size=target_size,
-        patch_size=patch_size,
-        in_chans=3,
-        embed_dim=768,
-        depth=12,
-        num_heads=12,
+def _infer_arch_dims_from_state_dict(state_dict: dict):
+    embed_dim = None
+    depth = None
+    for k in ("encoder.cls_token", "backbone.encoder.cls_token"):
+        if k in state_dict:
+            embed_dim = int(state_dict[k].shape[-1])
+            break
+    block_idxs = []
+    for k in state_dict:
+        m = re.search(r"(?:encoder\.blocks|backbone\.encoder\.blocks)\.(\d+)\.", k)
+        if m:
+            block_idxs.append(int(m.group(1)))
+    if block_idxs:
+        depth = max(block_idxs) + 1
+    has_spatial_decoder = any(k.startswith("mask_decoder.in_proj.") for k in state_dict)
+    is_legacy_pos = (
+        "encoder.dynamic_pos_embed.proj.0.weight" in state_dict
+        and state_dict["encoder.dynamic_pos_embed.proj.0.weight"].shape[1] == 3
     )
-    model = GDTModelWrapper(encoder, patch_size=patch_size)
+    return embed_dim, depth, has_spatial_decoder, is_legacy_pos
+
+
+def load_model(state_dict: dict, ckpt_args: dict, args, device: torch.device):
+    model_choice = args.model.lower()
+    method = args.method.lower()
+    target_size = args.target_size
+    patch_size = args.patch_size
+    fixed_length = args.fixed_length
+    is_base_pixel = (method == "base" and model_choice in ("sam", "vit", "swin", "swinv2", "rfdetr"))
+
+    sd_dim, sd_depth, sd_has_spatial, is_legacy_pos = _infer_arch_dims_from_state_dict(state_dict)
+
+    if is_legacy_pos and model_choice == "sam":
+        print("[Note] Detected legacy pre-shf_exp SAM checkpoint; using legacy compatibility encoder.")
+        dim = sd_dim or 768
+        dep = sd_depth or 12
+        heads = 12 if dim == 768 else (6 if dim == 384 else 4)
+        enc = _LegacySHFSAMEncoder(
+            img_size=target_size, patch_size=patch_size, embed_dim=dim, depth=dep, num_heads=heads
+        )
+        model = GDTModelWrapperExp(enc, patch_size=patch_size, img_size=target_size, spatial_decoder=False)
+        msg = model.load_state_dict(state_dict, strict=False)
+        if msg.missing_keys or msg.unexpected_keys:
+            raise RuntimeError(
+                f"Legacy checkpoint mismatch.\nMissing: {msg.missing_keys[:8]}\nUnexpected: {msg.unexpected_keys[:8]}"
+            )
+        return model.to(device).eval()
+
+    scale = args.backbone_scale or ckpt_args.get("backbone_scale", "base")
+    embed_dim_cfg = args.embed_dim or ckpt_args.get("embed_dim") or sd_dim
+    depth_cfg = args.depth or ckpt_args.get("depth") or sd_depth
+    num_heads_cfg = args.num_heads or ckpt_args.get("num_heads")
+    if num_heads_cfg is None and embed_dim_cfg in (256, 384, 768):
+        num_heads_cfg = {256: 4, 384: 6, 768: 12}[embed_dim_cfg]
+    embed_dim, depth, num_heads = resolve_backbone_dims(scale, embed_dim_cfg, depth_cfg, num_heads_cfg)
+
+    if args.spatial_decoder is not None:
+        spatial_decoder = args.spatial_decoder
+    elif "spatial_decoder" in ckpt_args:
+        spatial_decoder = bool(ckpt_args["spatial_decoder"])
+    else:
+        spatial_decoder = sd_has_spatial
+
+    sam_window_tokens = int(args.sam_window_tokens or ckpt_args.get("sam_window_tokens", 196))
+
+    if model_choice == "rfdetr":
+        rf_args = argparse.Namespace(
+            method=method,
+            coverage=args.coverage,
+            backbone_scale=scale,
+            embed_dim=embed_dim,
+            depth=depth,
+            num_heads=num_heads,
+            neck_type=ckpt_args.get("neck_type", "scatter"),
+            grid_size=ckpt_args.get("grid_size", target_size // patch_size),
+            inv=args.inv,
+            texture_threshold=args.texture_threshold,
+            score_mode=args.score_mode,
+            continuous_saliency=args.continuous_saliency,
+            num_classes=1,
+        )
+        model = build_rfdetr_model_exp(rf_args, target_size, patch_size, device, accelerator=None)
+    elif model_choice in ("dino", "dinov3"):
+        dino_args = argparse.Namespace(
+            backbone_scale=scale,
+            embed_dim=embed_dim,
+            depth=depth,
+            num_heads=num_heads,
+            pretrained=None,
+            spatial_decoder=spatial_decoder,
+            num_classes=1,
+        )
+        model = build_dino_model_exp(dino_args, target_size, patch_size, device, accelerator=None)
+    elif model_choice in ("swin", "swinv2"):
+        is_v2 = (model_choice == "swinv2")
+        if is_base_pixel:
+            model = BaseSwinWrapper(_build_base_swin_segnet(is_v2, target_size, patch_size))
+        else:
+            swin_root = _resolve_swin_root()
+            if swin_root is None:
+                raise RuntimeError("Swin-Transformer repo not found.")
+            model = build_swin_shf_model_exp(swin_root, is_v2, target_size, patch_size, fixed_length, num_classes=1)
+    elif model_choice == "vit":
+        if is_base_pixel:
+            base_m = create_sam_b_variant(
+                img_size=target_size, in_chans=3, target_patch_grid_size=target_size // patch_size, pretrained=False, num_classes=1
+            )
+            model = BaseModelWrapper(base_m)
+        else:
+            enc = SHFVisionTransformerExp(
+                img_size=target_size, patch_size=patch_size, in_channels=3, embed_dim=embed_dim, depth=depth, num_heads=num_heads
+            )
+            model = GDTModelWrapperExp(enc, patch_size=patch_size, img_size=target_size, spatial_decoder=spatial_decoder)
+    else:  # sam
+        if is_base_pixel:
+            base_m = create_sam_b_variant(
+                img_size=target_size, in_chans=3, target_patch_grid_size=target_size // patch_size, pretrained=False, num_classes=1
+            )
+            model = BaseModelWrapper(base_m)
+        else:
+            enc = SHFSAMEncoderExp(
+                img_size=target_size,
+                patch_size=patch_size,
+                in_chans=3,
+                embed_dim=embed_dim,
+                depth=depth,
+                num_heads=num_heads,
+                window_tokens=sam_window_tokens,
+            )
+            model = GDTModelWrapperExp(enc, patch_size=patch_size, img_size=target_size, spatial_decoder=spatial_decoder)
+
     msg = model.load_state_dict(state_dict, strict=False)
     if msg.missing_keys or msg.unexpected_keys:
         raise RuntimeError(
@@ -329,21 +575,14 @@ def save_preview(preview, rows, methods, output_path, show_values=True, max_inst
 
 
 def apply_depth_mask(image_rgb, depth_predictor, threshold, invert, label_pct=0.0):
-    """Run Depth Anything on an RGB image and return a masked copy.
-
-    label_pct: percentage of the image bottom to exclude from the depth model
-               (mirrors the interactive 'Label %' trackbar in depth_anything_remover.py),
-               so SEM scale bars don't pollute the depth map.
-    """
+    """Run Depth Anything on an RGB image and return a masked copy."""
     h, w = image_rgb.shape[:2]
     crop_y = int(h * (1.0 - label_pct / 100.0)) if label_pct > 0 else h
 
-    # Only feed the non-label portion into the depth model
     img_slice = image_rgb[:crop_y, :]
     img_bgr = cv2.cvtColor(img_slice, cv2.COLOR_RGB2BGR)
     d_slice = depth_predictor.predict(img_bgr)
 
-    # Pad depth map back to full image height
     depth_map = np.zeros((h, w), dtype=np.uint8)
     depth_map[:crop_y, :] = d_slice
 
@@ -352,7 +591,6 @@ def apply_depth_mask(image_rgb, depth_predictor, threshold, invert, label_pct=0.
     else:
         mask = (depth_map < threshold).astype(np.uint8) * 255
 
-    # Always blank out the label strip regardless of threshold
     if crop_y < h:
         mask[crop_y:, :] = 0
 
@@ -374,22 +612,31 @@ def tile_image(image_rgb, tile_size):
             yield r, c, image_rgb[top:bottom, left:right], (top, left, bottom, right)
 
 
+def _forward_prob_map(resized_rgb: np.ndarray, model: nn.Module, device: torch.device, args) -> np.ndarray:
+    batch = build_inference_batch(resized_rgb, device=device, args=args)
+    with torch.no_grad():
+        with _autocast_ctx(device, args.mixed_precision):
+            out = model(batch)
+            probs = torch.sigmoid(out["logits"].float())
+        if out.get("pixel_space"):
+            pred_full = probs.squeeze(1)
+            if pred_full.shape[1:] != (args.target_size, args.target_size):
+                pred_full = F.interpolate(
+                    pred_full.unsqueeze(1),
+                    size=(args.target_size, args.target_size),
+                    mode="bilinear",
+                    align_corners=False,
+                ).squeeze(1)
+            return pred_full[0].cpu().numpy()
+        coords = out.get("coords", batch["coords"])
+        return reconstruct_batch_preds(probs, coords, args.target_size)[0].cpu().numpy()
+
+
 def _infer_tile(tile_rgb, model, device, args):
-    """Run SAM inference on a single tile; returns prob map in tile coords."""
+    """Run SHF inference on a single tile; returns prob map in tile coords."""
     th, tw = tile_rgb.shape[:2]
     resized = cv2.resize(tile_rgb, (args.target_size, args.target_size), interpolation=cv2.INTER_CUBIC)
-    batch = build_inference_batch(
-        resized,
-        fixed_length=args.fixed_length,
-        patch_size=args.patch_size,
-        method=args.method,
-        blur_ksize=args.blur_ksize,
-        canny_t1=args.canny_t1,
-    )
-    batch = {k: v.to(device) for k, v in batch.items()}
-    with torch.no_grad():
-        probs = torch.sigmoid(model(batch)["logits"])
-        pred = reconstruct_batch_preds(probs, batch["coords"], args.target_size)[0].cpu().numpy()
+    pred = _forward_prob_map(resized, model, device, args)
     return cv2.resize(pred, (tw, th), interpolation=cv2.INTER_LINEAR)
 
 
@@ -405,20 +652,20 @@ def process_image(
     original_rgb = load_image_rgb(image_path)
     orig_h, orig_w = original_rgb.shape[:2]
 
-    # Optional depth-based background removal
     if depth_predictor is not None:
         working_rgb = apply_depth_mask(
-            original_rgb, depth_predictor,
-            args.depth_threshold, args.depth_invert,
+            original_rgb,
+            depth_predictor,
+            args.depth_threshold,
+            args.depth_invert,
             label_pct=args.depth_label_pct,
         )
     else:
         working_rgb = original_rgb
 
-    # Tiling branch — save each tile individually, no full-image reconstruction
     if args.tile_size is not None and (orig_h > args.tile_size or orig_w > args.tile_size):
         total_polygons = 0
-        for r, c, tile_rgb, (top, left, bottom, right) in tile_image(working_rgb, args.tile_size):
+        for r, c, tile_rgb, _ in tile_image(working_rgb, args.tile_size):
             tile_prob = _infer_tile(tile_rgb, model, device, args)
             tile_binary = (tile_prob >= args.threshold).astype(np.uint8)
             tile_clean, tile_contours = clean_binary_mask(tile_binary, args.min_area)
@@ -458,20 +705,8 @@ def process_image(
         print(f"{image_path.name}: {total_polygons} polygon(s) across tiles")
         return
 
-    # Single-pass (no tiling) — save one mask/overlay per image
     resized_rgb = cv2.resize(working_rgb, (args.target_size, args.target_size), interpolation=cv2.INTER_CUBIC)
-    batch = build_inference_batch(
-        resized_rgb,
-        fixed_length=args.fixed_length,
-        patch_size=args.patch_size,
-        method=args.method,
-        blur_ksize=args.blur_ksize,
-        canny_t1=args.canny_t1,
-    )
-    batch = {k: v.to(device) for k, v in batch.items()}
-    with torch.no_grad():
-        probs = torch.sigmoid(model(batch)["logits"])
-        pred_resized = reconstruct_batch_preds(probs, batch["coords"], args.target_size)[0].cpu().numpy()
+    pred_resized = _forward_prob_map(resized_rgb, model, device, args)
     prob_orig = cv2.resize(pred_resized, (orig_w, orig_h), interpolation=cv2.INTER_LINEAR)
 
     binary_orig = (prob_orig >= args.threshold).astype(np.uint8)
@@ -541,13 +776,28 @@ def process_mask_image(mask_path, output_dirs, args, aggregate_rows):
 
 def build_arg_parser():
     parser = argparse.ArgumentParser(
-        description="Run SAM-SHF inference or consume preprocessed masks, then extract polygons, measure diameters, and save preview overlays."
+        description="Run Texture-SHF (shf_exp) inference or consume preprocessed masks, then extract polygons, measure diameters, and save preview overlays."
     )
     parser.add_argument("--input", required=True, help="Input image or directory of images.")
-    parser.add_argument("--input_mode", choices=["image", "mask"], default="image", help="Use raw images with SAM inference or consume preprocessed masks directly.")
+    parser.add_argument("--input_mode", choices=["image", "mask"], default="image", help="Use raw images with SHF inference or consume preprocessed masks directly.")
     parser.add_argument("--output_dir", default="sam_inference_output", help="Directory for masks, polygons, overlays, and CSV output.")
-    parser.add_argument("--weights", help="Path to best_model_sam.pth. If omitted, the script tries to find one under SEM_comp.")
-    parser.add_argument("--method", choices=["canny"], help="Patchification method used during training. If omitted, inferred from checkpoint path when possible.")
+    parser.add_argument("--weights", help="Path to best_model_sam.pth / best_model.pth. If omitted, searches weights/fiber_segmentation and SEM_comp.")
+    parser.add_argument("--model", choices=list(SUPPORTED_MODELS), default=None, help="Backbone architecture (inferred from checkpoint if omitted).")
+    parser.add_argument("--method", choices=list(ALL_SHF_METHODS), default=None, help="SHF patchification method (inferred from checkpoint if omitted).")
+    parser.add_argument("--backbone_scale", choices=["light", "small", "base"], default=None)
+    parser.add_argument("--embed_dim", type=int, default=None)
+    parser.add_argument("--depth", type=int, default=None)
+    parser.add_argument("--num_heads", type=int, default=None)
+    parser.add_argument("--sam_window_tokens", type=int, default=None)
+    parser.add_argument("--extract_on", choices=["gpu", "cpu"], default="gpu")
+    parser.add_argument("--score_mode", choices=["density", "count"], default=None)
+    parser.add_argument("--no_continuous_saliency", dest="continuous_saliency", action="store_false", default=None)
+    parser.add_argument("--spatial_decoder", dest="spatial_decoder", action="store_true", default=None)
+    parser.add_argument("--no_spatial_decoder", dest="spatial_decoder", action="store_false")
+    parser.add_argument("--inv", dest="inv", action="store_true", default=None)
+    parser.add_argument("--no_inv", dest="inv", action="store_false")
+    parser.add_argument("--texture_threshold", type=int, default=None)
+    parser.add_argument("--mixed_precision", choices=["auto", "no", "fp16", "bf16"], default="auto")
     parser.add_argument("--device", default="auto", help="Torch device, e.g. auto, cpu, cuda:0.")
     parser.add_argument("--target_size", type=int, help="Inference size expected by the checkpoint.")
     parser.add_argument("--patch_size", type=int, help="Patch size used during training.")
@@ -605,14 +855,33 @@ def main():
     if args.input_mode == "image":
         weights = Path(args.weights) if args.weights else find_default_weights()
         if weights is None or not weights.exists():
-            raise FileNotFoundError("Could not find a checkpoint. Pass --weights path/to/best_model_sam.pth or best_model.pth")
+            raise FileNotFoundError(
+                "Could not find a checkpoint. Pass --weights path/to/best_model_sam.pth or best_model.pth"
+            )
 
         state_dict, ckpt_args = load_checkpoint_bundle(str(weights))
+        inferred_model, inferred_method, inferred_coverage = infer_params_from_weights(weights)
 
-        inferred_method, inferred_coverage = infer_params_from_weights(weights)
+        if args.model is None:
+            args.model = ckpt_args.get("model") or inferred_model or "sam"
 
         if args.method is None:
-            args.method = ckpt_args.get("method") or inferred_method or "canny"
+            ckpt_meth = ckpt_args.get("method")
+            if ckpt_meth and str(ckpt_meth).startswith("AP-texture-"):
+                ckpt_meth = str(ckpt_meth).replace("AP-texture-", "")
+            args.method = ckpt_meth or inferred_method or "bth"
+
+        if args.score_mode is None:
+            args.score_mode = ckpt_args.get("score_mode", "density")
+
+        if args.continuous_saliency is None:
+            args.continuous_saliency = bool(ckpt_args.get("continuous_saliency", True))
+
+        if args.inv is None:
+            args.inv = ckpt_args.get("inv", None)
+
+        if args.texture_threshold is None:
+            args.texture_threshold = ckpt_args.get("texture_threshold", None)
 
         if args.target_size is None:
             args.target_size = int(ckpt_args.get("target_size", 1024))
@@ -621,14 +890,13 @@ def main():
             args.patch_size = int(ckpt_args.get("patch_size", 16))
 
         if args.coverage is None:
-            # Priority: ckpt_args['coverage'] > inferred from path > default 0.3
             args.coverage = ckpt_args.get("coverage") or inferred_coverage
 
-        # Finally derive fixed_length from coverage
         if "fixed_length" in ckpt_args and args.coverage is None:
             args.fixed_length = int(ckpt_args["fixed_length"])
         else:
             coverage_val = args.coverage if args.coverage is not None else 0.3
+            args.coverage = float(coverage_val)
             args.fixed_length = derive_fixed_length(
                 target_size=args.target_size,
                 patch_size=args.patch_size,
@@ -636,18 +904,15 @@ def main():
                 method=args.method,
             )
 
-
-
         device = resolve_device(args.device)
         print(f"Using checkpoint: {weights}")
-        print(f"Using method: {args.method}")
+        print(f"Using model={args.model}, method={args.method}, extract_on={args.extract_on}")
         print(f"Using device: {device}")
         print(f"Using target_size={args.target_size}, patch_size={args.patch_size}, fixed_length={args.fixed_length}")
-        model = load_model(state_dict, args.target_size, args.patch_size, device)
+        model = load_model(state_dict, ckpt_args, args, device)
     else:
         print("Using preprocessed mask mode")
 
-    # Lazy-init depth predictor if requested
     depth_predictor = None
     if args.input_mode == "image" and args.depth_preprocess:
         if not HAS_DEPTH_ANYTHING:
