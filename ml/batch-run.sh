@@ -22,7 +22,7 @@ module list #check if the below are installed
 #virtualenv --no-download ENV
 #source ENV/bin/activate
 #pip install --no-index --upgrade pip
-#pip install --no-index accelerate==1.13.0 rasterio==1.4.3 albumentations==2.0.0 tqdm==4.67.3 timm==1.0.24 #gotta get the right wheels
+#pip install --no-index accelerate==1.13.0 torchvision pywavelets rasterio==1.4.3 albumentations==2.0.0 tqdm==4.67.3 timm==1.0.24 #gotta get the right wheels
 
 #stage files:
 cp -r $HOME/sem_annotator/ $SLURM_TMPDIR/
@@ -37,13 +37,19 @@ echo Beginning tile_generator.py at $(date)...
 python ml/tile_generator.py --img_dir ./data/images/ --mask_dir ./data/masks --tile_size 1024 --no-gui
 
 cd ml/train
-echo Beginning train_comparison.py at $(date)...
+echo Beginning train_comparison.py (Texture-SHF shf_exp protocol) at $(date)...
+# Multi-model / multi-method sweep example:
+# accelerate launch train_comparison.py --full-run --models sam vit swin dinov3 rfdetr --methods base canny bth wavelet localvar --coverages 0.30 --seeds 2 10 40 ...
 accelerate launch train_comparison.py \
-  --method canny \
+  --model sam \
+  --backbone-scale base \
+  --method bth \
   --image-dir ../../data/images/tiles_output/images/ \
   --mask-dir ../../data/images/tiles_output/masks/ \
-  --coverage 0.5 \
+  --coverage 0.30 \
   --target-size 1024 \
+  --extract-on gpu \
+  --score-mode density \
   --epochs 1000 \
   --batch-size 32 \
   --output-base ./SEM-SAM \
