@@ -44,8 +44,9 @@ class AppState:
     advanced_mode: bool = False
     step_through: bool = False
     batch_mode: bool = False
-    depth_threshold_auto: bool = True
-    depth_threshold_manual: int = 128
+    use_depth: bool = True                  # Depth Anything masking before segmentation
+    depth_threshold_auto: bool = True       # Otsu on the depth map
+    depth_threshold_manual: int = 80        # ml CLI default
 
     # ── Models / previews ──────────────────────────────────────────────────────
     models_ok: bool = False                 # set once at startup by main.py
@@ -129,6 +130,10 @@ class AppState:
         return os.path.join(self.image_dir, self.selected_image)
 
     @property
+    def depth_manual_enabled(self) -> bool:
+        return self.use_depth and not self.depth_threshold_auto
+
+    @property
     def scale_confirmed(self) -> bool:
         return self.scale_um_per_px is not None
 
@@ -159,6 +164,7 @@ async def run_job() -> None:
         return
     image_path, name, scale = STATE.selected_image_path, STATE.selected_image, STATE.scale_um_per_px
     config = PipelineConfig(                                # REQ-25: pin inputs before awaiting
+        use_depth=STATE.use_depth,
         depth_threshold_auto=STATE.depth_threshold_auto,
         depth_threshold_manual=STATE.depth_threshold_manual,
         roi_crop_bottom_pct=STATE.roi_crop_bottom_pct,
@@ -168,7 +174,10 @@ async def run_job() -> None:
 
     def on_stage(stage: str, res) -> None:                  # worker thread
         STATE.progress = (STAGES.index(stage) + 1) / len(STAGES)
-        STATE.log(f'{stage}: {"ok" if res.success else res.error} ({res.duration_sec:.1f}s)')
+        if res.skipped:
+            STATE.log(f'{stage}: skipped')
+        else:
+            STATE.log(f'{stage}: {"ok" if res.success else res.error} ({res.duration_sec:.1f}s)')
 
     try:
         result = await asyncio.to_thread(run_pipeline, image_path, scale, config, on_stage)  # REQ-20

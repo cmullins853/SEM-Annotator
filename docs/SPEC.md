@@ -43,7 +43,7 @@ the embedded scale bar, runs a **pre-trained** model, and exports measurements.
 | `ml/` | Model, SHF, training, CLI inference/measurement, dataset prep, cluster job |
 | `scripts/` | Legacy desktop tools, retired one by one (`scripts/README.md`) |
 | `weights/` | Model weights, git-ignored (`weights/README.md`) |
-| `tests/` | `python -m tests.test_session`, `python -m tests.test_preview` |
+| `tests/` | `python -m tests.test_session`, `python -m tests.test_preview`, `python -m tests.test_pipeline` (inference extra) |
 
 `fibersight/` never imports `ml/` except inside `pipeline.py`. `ml/` never imports
 `fibersight/`.
@@ -144,9 +144,9 @@ DEPTH MAP / SEG tabs. Basic shows only what a typical user needs.
 - F-32 🔲 (v2) Drawable rectangle/polygon ROI.
 
 ### 4.5 Pipeline Settings (Advanced)
-- F-40 🟡 Depth threshold: "Auto (Otsu)" checkbox + manual 0–255 slider. The ML code
-  has no Otsu: it uses a fixed threshold (default 80) with "keep above" inversion. See Q3.
-- F-41 🔲 Diameter method: MIC / min-Feret / both (the ML code supports both). See Q1.
+- F-40 ✅ Depth masking switch (default on) + threshold: "Auto (Otsu)" on the depth map, or
+  manual 0–255 slider (default 80). Keeps pixels above the threshold (nearer). See Q3.
+- F-41 🔲 Diameter method choice. Cards show MIC; min-Feret is computed per region (Q1).
 - F-42 🔲 Probability threshold (ML default 0.5) and minimum polygon area (16 px²), if users need them.
 
 ### 4.6 Run Controls
@@ -211,8 +211,8 @@ DEPTH MAP / SEG tabs. Basic shows only what a typical user needs.
 
 ## 5. The pipeline contract (GUI ↔ ML)
 
-`fibersight/pipeline.py::run_pipeline` is the only function the GUI calls. Today it is a
-**stub** that returns dummy data.
+`fibersight/pipeline.py::run_pipeline` is the only function the GUI calls. It is wired to
+the ML code (2026-12-05); `tests/test_pipeline.py` runs it end to end with stand-in models.
 
 ```python
 run_pipeline(image_path: str, scale_um_per_px: float, config: PipelineConfig,
@@ -235,21 +235,24 @@ run_pipeline(image_path: str, scale_um_per_px: float, config: PipelineConfig,
 3. Threshold (0.5) → binary mask → contours ≥ `min_area` → polygons.
 4. Per polygon: area, perimeter, centroid, **MIC diameter**, **min-Feret diameter** (+ the geometry to draw them).
 
-**Where the v0.2 result types don't match the ML output** (to resolve when wiring, see §10):
+**What `run_pipeline` does** (stage → ML call → GUI type):
 
-| GUI type (v0.2) | ML reality |
-|---|---|
-| `SegmentationOutput.instance_mask` (one label per fiber) | Semantic binary mask; one *polygon* per connected region, so crossing fibers merge |
-| `FiberMeasurement.orientation_deg`, `length_um` | Not computed |
-| `FiberMeasurement.diameter_um` (one value) | Two methods: MIC and min-Feret |
-| `DepthOutput.threshold_value` from Otsu | Fixed user threshold |
+| Stage | Calls | Fills |
+|---|---|---|
+| load | `ml.sam_infer_diameters.load_image_rgb` (16-bit TIFF rescaled); bottom ROI crop rows are excluded from every stage | — |
+| depth | `DepthAnythingPredictor.predict` (`weights/depth_anything_v2_small`) → Otsu or manual threshold → keep above. Off = `StageResult(skipped=True)` | `DepthOutput` |
+| segmentation | `ml.infer_images.load_shf_checkpoint` (first `best_model*.pth` under `weights/fiber_segmentation`, cached) → `predict_segmentation` (threshold 0.5, tiled 1024 px / overlap 128 above 1024 px, probabilities stitched) → outer contours ≥ 16 px² | `SegmentationOutput`: one label per region, `prob_map` |
+| diameters | `ml.sam_polygon_diameters.compute_metrics` per region × `scale_um_per_px` | `FiberMeasurement` (MIC, min-Feret, area, centroid); card stats are MIC |
 
-**Integration plan (Phase B):** in `ml/sam_infer_diameters.py`, split `process_image`
-into a pure function (RGB array + params → probability map + polygon rows) and keep the
-CLI as a thin wrapper that writes files. `run_pipeline` calls the pure function and maps
-rows into the GUI types. Then fold the duplicated helpers into one place: `GDTModelWrapper` and
-`reconstruct_batch_preds` (in inference + training), `get_scaling_params`/`scale_to_u8`
-(inference + tiling), and move `DepthAnythingPredictor` from `scripts/` into `ml/`.
+**Result types vs v0.2:** `FiberMeasurement.orientation_deg` / `length_um` are dropped (not
+computed, Q5) and replaced by `min_feret_um`, `area_um2` and the centroid. The count is
+*regions*: semantic segmentation merges crossing fibers (Q2).
+
+**Remaining cleanup (Phase B):** `ml/infer_images.py` already provides the pure API the
+plan called for. Still to do: fold the duplicated helpers into one place (`GDTModelWrapper`,
+`reconstruct_batch_preds`, `_autocast_ctx`, `get_scaling_params`/`scale_to_u8`), move
+`DepthAnythingPredictor` from `scripts/` into `ml/`, and stop the inference modules importing
+`ml.train.*` (which is why `matplotlib` and `torchvision` sit in the `inference` extra).
 
 **Where new ML files go:** architectures `ml/model/`, patchify `ml/shf/`, training
 `ml/train/`, inference/measurement and dataset prep in `ml/`, dependencies in the
@@ -293,7 +296,7 @@ Scope toggle "Batch Directory" runs every eligible image in the folder.
 | Phase | Content | Status |
 |---|---|---|
 | A. Foundation | GUI skeleton, scale tool, sessions, resilience core, repo restructure, uv extras | ✅ |
-| B. Wire the model | Answer §10 Q1–Q4; ML pure function; real `run_pipeline`; lazy model load (F-71); result types updated | 🔲 Connor + Brenden |
+| B. Wire the model | Real `run_pipeline`, lazy cached model load, result types updated (✅ 2026-12-05). Left: Q4, real-weights run, helper dedupe (§5) | 🟡 Connor + Brenden |
 | C. Results | Histogram, per-polygon table, annotated overlay, exports to output folder (F-64–66), "already processed" (F-80). (Preview cache + 16-bit display F-67/F-61 done early) | 🔲 |
 | D. Advanced views | DEPTH MAP + SEG tabs (lazy, F-62/63), step-through (F-53), Stop (F-52) | 🔲 |
 | E. Batch | §7 | 🔲 |
@@ -328,14 +331,14 @@ running" (the stub finishes instantly). Item 6 on a real Zeiss scale bar: 270.4 
 
 Answer these before Phase B. The answers become F-requirements above.
 
-1. **Which diameter goes on the summary cards?** MIC (inscribed circle, default in the ML CLI), min-Feret, or both? *Proposal: MIC on the cards, both in the table/CSV.*
-2. **"Fiber count" vs polygon count.** Segmentation is semantic, so crossing fibers merge into one polygon. Is a polygon count acceptable as "fiber count", or should it be labelled "regions", or does the model need instance output?
-3. **Depth threshold "Auto".** Implement Otsu on the depth map in the pipeline, or drop "Auto" and default the slider to the ML default (80)? And should depth preprocessing be optional (the ML CLI treats it as optional)?
+1. **Which diameter goes on the summary cards?** MIC (inscribed circle, default in the ML CLI), min-Feret, or both? *Proposal: MIC on the cards, both in the table/CSV.* **Answered 2026-12-05:** MIC on the cards; min-Feret kept per region.
+2. **"Fiber count" vs polygon count.** Segmentation is semantic, so crossing fibers merge into one polygon. Is a polygon count acceptable as "fiber count", or should it be labelled "regions", or does the model need instance output? **Answered 2026-12-05:** labelled "Regions measured".
+3. **Depth threshold "Auto".** Implement Otsu on the depth map in the pipeline, or drop "Auto" and default the slider to the ML default (80)? And should depth preprocessing be optional (the ML CLI treats it as optional)? **Answered 2026-12-05:** optional (switch, default on); Auto = Otsu on the depth map; manual default 80.
 4. **Bottom crop default.** GUI 0% vs ML 12%. Default to 12%, or keep 0% and make users set it?
    Data point: on both Zeiss test images the metadata bar is the bottom 10.2%. Bar heights
    vary by instrument (the JPG sample has no bar), so auto-detecting the bar may beat any default.
-5. **Orientation and length.** v0.2 promised per-fiber orientation and length, which the ML code doesn't compute. Keep as a future metric (needs skeletonization), or drop from the result type?
-6. **Large images.** The single pass resizes to 1024² (non-square images are stretched before inference). The tiled path measures per tile, so fibers are cut at tile edges. Which path should the GUI use, and above what size?
+5. **Orientation and length.** v0.2 promised per-fiber orientation and length, which the ML code doesn't compute. Keep as a future metric (needs skeletonization), or drop from the result type? **Interim 2026-12-05:** dropped from `FiberMeasurement` until skeletonization exists; confirm.
+6. **Large images.** The single pass resizes to 1024² (non-square images are stretched before inference). The tiled path measures per tile, so fibers are cut at tile edges. Which path should the GUI use, and above what size? **Answered 2026-12-05:** `predict_segmentation` tiling above 1024 px, overlap 128, probabilities stitched before contours (no cut fibers).
 7. **Inference in the base install?** Plug-and-play users need torch to run the model. Once Phase B lands, should `inference` move into the base dependencies (so `uv sync` is enough), leaving only `train` as an extra?
 8. **GPU on Windows.** Locked torch is CPU-only on Windows. Is CPU inference fast enough on target machines, or should we add a CUDA (or Intel XPU) torch index?
 9. **Weights distribution.** How do users get `weights/`: a release download, Hugging Face, Git LFS? How big is the checkpoint?
