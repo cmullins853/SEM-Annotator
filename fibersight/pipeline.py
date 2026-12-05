@@ -156,11 +156,11 @@ def _depth_model():
 
 # ── Stages ─────────────────────────────────────────────────────────────────────
 
-def _crop_row(height: int, crop_pct: float) -> int:
+def crop_row(height: int, crop_pct: float) -> int:
     """First excluded row of the bottom ROI crop (== height when nothing is cropped)."""
     if crop_pct <= 0:
         return height
-    return max(1, int(height * (1.0 - crop_pct / 100.0)))
+    return max(1, int(round(height * (1.0 - crop_pct / 100.0))))   # round: a dragged row survives the % trip
 
 
 def _stage_depth(image_rgb: np.ndarray, crop_y: int, config: PipelineConfig) -> DepthOutput:
@@ -260,7 +260,7 @@ def run_pipeline(
     from ml.sam_infer_diameters import load_image_rgb
 
     image_rgb = load_image_rgb(image_path)              # uint8 RGB, 16-bit TIFF rescaled
-    crop_y = _crop_row(image_rgb.shape[0], config.roi_crop_bottom_pct)
+    crop_y = crop_row(image_rgb.shape[0], config.roi_crop_bottom_pct)
 
     # 1. depth
     if config.use_depth:

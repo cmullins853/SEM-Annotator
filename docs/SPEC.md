@@ -131,7 +131,11 @@ DEPTH MAP / SEG tabs. Basic shows only what a typical user needs.
 
 ### 4.3 Scale Calibration
 - F-20 ✅ Draw a line on the image: two clicks, Shift = horizontal. Coordinates are
-  full-resolution image pixels at any zoom (verified).
+  full-resolution image pixels at any zoom (verified). Ends snap to pixel edges and show
+  as full-height 1 px guides (a dashed guide follows the cursor while placing), so each
+  can sit on an edge of the image's scale bar.
+- F-26 ✅ Nudge a drawn line before Confirm: pick Start/End in the sidebar (or click near
+  an end), then arrow keys move it 1 px, Shift+arrow 10 px; sidebar ‹ › buttons move 1 px.
 - F-21 ✅ Known length (µm) → µm/px, stored at full precision. Manual µm/px entry allowed.
 - F-22 ✅ Confirm saves to `<image_dir>/.fibersight/session.json` keyed by filename.
 - F-23 ✅ "Apply to all" (locked mode): one scale for the folder, not reset on image change.
@@ -140,6 +144,7 @@ DEPTH MAP / SEG tabs. Basic shows only what a typical user needs.
 
 ### 4.4 ROI / Crop (Advanced)
 - F-30 ✅ Exclude bottom N% (0–50) for the SEM metadata bar, with a red preview overlay.
+  With the overlay shown, drag its edge on the image (row-exact; the slider moves in 0.5%).
 - F-31 🟡 Passed to the pipeline as `PipelineConfig.roi_crop_bottom_pct`. The ML code's
   equivalent is `--depth_label_pct` (default **12**). The GUI default is 0. See Q4.
 - F-32 🔲 (v2) Drawable rectangle/polygon ROI.
@@ -159,6 +164,9 @@ DEPTH MAP / SEG tabs. Basic shows only what a typical user needs.
 
 ### 4.7 Center tabs
 - F-60 ✅ IMAGE: zoomable viewer with named SVG layers (`roi`, `scale`; results add `annotations`).
+  Ctrl or Shift + wheel zooms 25–4000% around the cursor (Ctrl+wheel no longer zooms the
+  browser over the image); pixels render sharp from 2 screen px per image px. Zoom runs in
+  the browser (`--fs-zoom` on `<html>`), the server only shows the %.
 - F-61 ✅ Image display via the `/image` route: PNG/JPG are sent as-is; TIFFs go through the
   preview cache (F-67). 8-bit gray stays as is, palette → RGB, and 16/32-bit gray is scaled
   2–98 percentile to 8-bit (like the ML code's `scale_to_u8`). Pillow's plain conversion
