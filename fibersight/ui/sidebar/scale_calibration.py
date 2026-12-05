@@ -9,62 +9,58 @@ def build_scale_calibration(page: dict) -> Callable[[], None]:
 
     pending: dict = {'px_dist': None}       # drawn but not yet confirmed (this page only)
 
-    with ui.expansion('Scale Calibration', icon='straighten', value=True).classes(
+    with ui.expansion('Scale calibration', icon='straighten', value=True).classes(
             'w-full fs-sidebar-card').props('dark'):
-        with ui.column().classes('w-full gap-2 pt-1'):
+        with ui.column().classes('w-full gap-2'):
 
             # ── Lock mode ──────────────────────────────────────────────────────
             with ui.row().classes('items-center gap-2'):
-                ui.label('Per-image').classes('text-xs fs-text-muted')
-                ui.switch('Apply to all').bind_value(
+                ui.switch('Apply to all images').bind_value(
                     STATE, 'scale_mode',
                     forward=lambda v: 'locked' if v else 'per-image',
                     backward=lambda m: m == 'locked',
-                ).props('dense color=primary').classes('text-xs fs-text-muted')
+                ).props('dense color=primary').classes('text-sm fs-text-secondary')
 
             # ── Pixel distance (read-only, filled after draw) ──────────────────
             with ui.row().classes('items-center gap-2 w-full'):
-                ui.label('Pixel dist:').classes('text-xs fs-text-muted w-16 shrink-0')
+                ui.label('Line length').classes('text-xs fs-text-secondary w-20 shrink-0')
                 px_dist_label = ui.label('—').classes(
-                    'text-sm font-mono fs-text-primary-dim flex-1')
+                    'text-sm fs-mono fs-text-normal flex-1')
 
             # ── Known real-world length ────────────────────────────────────────
             # No format= on physical values: ui.number rounds the stored value (REQ-48).
             with ui.row().classes('items-center gap-2 w-full'):
-                ui.label('Known (µm):').classes('text-xs fs-text-muted w-16 shrink-0')
+                ui.label('Known length').classes('text-xs fs-text-secondary w-20 shrink-0')
                 known_length_input = ui.number(
-                    value=None, min=0, step=0.1, placeholder='e.g. 10.0',
+                    value=None, min=0, step=0.1, placeholder='10.0',
                 ).props('dense dark outlined suffix=µm').classes('flex-1')
 
             # ── Computed µm/px ─────────────────────────────────────────────────
             with ui.row().classes('items-center gap-2 w-full'):
-                ui.label('Scale:').classes('text-xs fs-text-muted w-16 shrink-0')
+                ui.label('Scale').classes('text-xs fs-text-secondary w-20 shrink-0')
                 scale_value_input = ui.number(
-                    value=None, min=0, step=0.00001, placeholder='auto-calc',
+                    value=None, min=0, step=0.00001, placeholder='Auto',
                 ).props('dense dark outlined suffix=µm/px').classes('flex-1')
 
-            ui.separator().classes('my-1')
 
             # ── Button group — three states ────────────────────────────────────
             # idle:     [Draw Scale Line]
             # drawing:  [Cancel]
             # drawn:    [Retry]  [Confirm]
-            draw_btn = ui.button('Draw Scale Line', icon='edit').props(
-                'color=primary outline').classes('w-full')
+            draw_btn = ui.button('Draw scale line', icon='edit').props(
+                'unelevated no-caps').classes('w-full mt-2 fs-btn-secondary')
             cancel_btn = ui.button('Cancel', icon='close').props(
-                'color=negative outline').classes('w-full')
-            with ui.row().classes('w-full gap-2'):
+                'unelevated no-caps').classes('w-full mt-2 fs-btn-secondary')
+            with ui.row().classes('w-full gap-2 mt-2 no-wrap'):
                 retry_btn = ui.button('Retry', icon='refresh').props(
-                    'color=warning outline').classes('flex-1')
+                    'unelevated no-caps').classes('flex-1 fs-btn-secondary')
                 confirm_btn = ui.button('Confirm', icon='check').props(
-                    'color=positive').classes('flex-1')
+                    'unelevated no-caps color=primary').classes('flex-1')
 
             # ── Status ─────────────────────────────────────────────────────────
-            with ui.row().classes('items-center gap-2 mt-1'):
-                ui.label('Status:').classes('text-xs fs-text-muted')
-                status_label = ui.label('Not Set').classes(
-                    'text-xs font-semibold px-2 py-0.5 rounded '
-                    'fs-bg-warn-status fs-text-warn-status')
+            with ui.row().classes('w-full items-center gap-2 mt-1'):
+                ui.label('Status').classes('text-xs fs-text-secondary w-20 shrink-0')
+                status_label = ui.label('Not set').classes('text-sm fs-mono fs-text-warn')
 
     def show(mode: str) -> None:
         draw_btn.set_visibility(mode == 'idle')
@@ -90,7 +86,7 @@ def build_scale_calibration(page: dict) -> Callable[[], None]:
     def on_confirm() -> None:
         um_per_px = scale_value_input.value
         if not um_per_px or um_per_px <= 0:
-            ui.notify('Enter or draw a valid scale value.', type='warning')
+            ui.notify('Enter or draw a valid scale value', type='warning')
             return
         STATE.confirm_scale(um_per_px, known_length_input.value or 0.0, pending['px_dist'] or 0.0)
         page['cancel_draw']()
@@ -120,9 +116,8 @@ def build_scale_calibration(page: dict) -> Callable[[], None]:
             return
         shown['key'] = key
         if STATE.scale_confirmed:
-            status_label.set_text(f'{STATE.scale_um_per_px:.5f} µm/px  ✓')
-            status_label.classes(remove='fs-bg-warn-status fs-text-warn-status',
-                                 add='fs-bg-ok-status fs-text-ok')
+            status_label.set_text(f'{STATE.scale_um_per_px:.5f} µm/px')
+            status_label.classes(remove='fs-text-warn', add='fs-text-ok')
             scale_value_input.set_value(STATE.scale_um_per_px)
             if STATE.scale_pixel_distance:
                 px_dist_label.set_text(f'{STATE.scale_pixel_distance:.1f} px')
@@ -134,8 +129,7 @@ def build_scale_calibration(page: dict) -> Callable[[], None]:
             pending['px_dist'] = None
             px_dist_label.set_text('—')
             scale_value_input.set_value(None)
-            status_label.set_text('Not Set')
-            status_label.classes(remove='fs-bg-ok-status fs-text-ok',
-                                 add='fs-bg-warn-status fs-text-warn-status')
+            status_label.set_text('Not set')
+            status_label.classes(remove='fs-text-ok', add='fs-text-warn')
 
     return sync

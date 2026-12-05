@@ -20,7 +20,8 @@ def _scale_line_svg(x1: float, y1: float, x2: float, y2: float, px_dist: float) 
         f'<line x1="{x1:.1f}" y1="{y1:.1f}" x2="{x2:.1f}" y2="{y2:.1f}" '
         f'stroke="{c}" stroke-width="2" stroke-dasharray="8,4" opacity="0.9"/>'
         f'<text x="{mx:.1f}" y="{my:.1f}" fill="{c}" text-anchor="middle" '
-        f'font-size="16" font-weight="bold" paint-order="stroke" '
+        f'font-size="16" font-weight="600" font-family="ui-monospace, Consolas, monospace" '
+        f'paint-order="stroke" '
         f'stroke="#000000" stroke-width="3">{px_dist:.1f} px</text>'
     )
 
@@ -65,36 +66,34 @@ def build_image_viewer(page: dict) -> Callable[[], None]:
         # ── Filename + zoom controls ───────────────────────────────────────────
         with ui.row().classes('w-full items-center justify-between px-1'):
             filename_label = ui.label('No image loaded').classes(
-                'text-xs fs-text-subtle truncate max-w-[60%]')
+                'text-sm fs-mono fs-text-secondary truncate max-w-[60%]')
             with ui.row().classes('items-center gap-1'):
                 ui.button(icon='zoom_out', on_click=lambda: _do_zoom(-25)).props(
-                    'flat dense color=gray size=sm').tooltip('Zoom out  (−25%)')
-                zoom_label = ui.label('100%').classes('text-xs fs-text-muted w-10 text-center')
+                    'flat dense size=sm').classes('fs-btn-icon').tooltip('Zoom out (−25%)')
+                zoom_label = ui.label('100%').classes('text-xs fs-mono fs-text-secondary w-12 text-center')
                 ui.button(icon='zoom_in', on_click=lambda: _do_zoom(+25)).props(
-                    'flat dense color=gray size=sm').tooltip('Zoom in  (+25%)')
+                    'flat dense size=sm').classes('fs-btn-icon').tooltip('Zoom in (+25%)')
                 ui.button(icon='fit_screen', on_click=lambda: _do_zoom(0)).props(
-                    'flat dense color=gray size=sm').tooltip('Reset zoom')
+                    'flat dense size=sm').classes('fs-btn-icon').tooltip('Reset zoom')
 
         # ── Drawing tips banner (hidden when not drawing) ──────────────────────
         tips_row = ui.row().classes(
-            'w-full items-start gap-2 px-3 py-2 rounded '
-            'fs-bg-tip border fs-border-tip fs-text-tip text-xs'
+            'w-full items-start gap-2 px-3 py-2 rounded-lg '
+            'fs-bg-raised border fs-border text-sm no-wrap'
         )
         with tips_row:
-            ui.icon('info', size='1rem').classes('fs-text-primary mt-0.5 shrink-0')
-            with ui.column().classes('gap-0.5'):
-                ui.label('Scale bar drawing mode').classes('font-semibold')
-                tips_step = ui.label('Click the START point of the scale bar.').classes(
-                    'fs-text-primary-dim')
+            ui.icon('straighten', size='18px').classes('fs-text-primary shrink-0')
+            with ui.column().classes('gap-1'):
+                tips_step = ui.label('Click the start point of the scale bar').classes(
+                    'font-medium fs-text-normal')
                 ui.label(
-                    'Tip: Zoom in for accuracy. '
-                    'Hold Shift to constrain line to horizontal.'
-                ).classes('fs-text-primary italic')
+                    'Zoom in for accuracy. Hold Shift for a horizontal line.'
+                ).classes('text-xs fs-text-secondary')
         tips_row.set_visibility(False)
 
         # ── Scrollable image container ─────────────────────────────────────────
         with ui.element('div').classes(
-                'w-full rounded border fs-border-muted overflow-auto bg-black'
+                'w-full rounded-lg border fs-border overflow-auto bg-black'
         ).style('cursor: default;') as scroll_div:
 
             img = ui.interactive_image(
@@ -124,7 +123,7 @@ def build_image_viewer(page: dict) -> Callable[[], None]:
             draw['pt1'] = (x, y)
             layers['scale'] = f'<circle cx="{x:.1f}" cy="{y:.1f}" r="5" fill="{SCALE_COLOR}" opacity="0.9"/>'
             paint()
-            tips_step.set_text('Click the END point of the scale bar.')
+            tips_step.set_text('Click the end point of the scale bar')
             return
         x1, y1 = draw['pt1']
         x2, y2 = x, (y1 if e.shift else y)          # Shift: horizontal line
@@ -145,7 +144,7 @@ def build_image_viewer(page: dict) -> Callable[[], None]:
         draw['pt1'] = None
         layers['scale'] = ''
         paint()
-        tips_step.set_text('Click the START point of the scale bar.')
+        tips_step.set_text('Click the start point of the scale bar')
         tips_row.set_visibility(True)
         scroll_div.style('max-height: calc(100vh - 260px); cursor: crosshair;')
 

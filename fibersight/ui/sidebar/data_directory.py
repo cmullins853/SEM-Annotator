@@ -21,47 +21,44 @@ def build_data_directory() -> Callable[[], None]:
         if path:
             STATE.output_dir = path
 
-    with ui.expansion('Data Directory', icon='folder_open', value=True).classes(
+    with ui.expansion('Data', icon='folder_open', value=True).classes(
             'w-full fs-sidebar-card').props('dark'):
-        with ui.column().classes('w-full gap-3 pt-1'):
+        with ui.column().classes('w-full gap-1'):
 
             # ── Image directory ────────────────────────────────────────────────
-            ui.label('Image Directory').classes('text-xs fs-text-muted')
-            with ui.row().classes('w-full gap-1 items-center'):
+            ui.label('Image folder').classes('text-xs fs-text-secondary')
+            with ui.row().classes('w-full gap-1 items-center no-wrap'):
                 # Not bind_value_from: on a plain object it re-forces the value every
                 # 0.1 s and wipes typing. sync() updates it only when STATE changes.
-                img_dir_input = ui.input(placeholder='Path to SEM images...') \
+                img_dir_input = ui.input(placeholder='Path to images') \
                     .classes('flex-1').props('dense dark outlined')
                 img_dir_input.on('keydown.enter', lambda: set_dir(img_dir_input.value.strip()))
                 img_dir_input.on('blur', lambda: set_dir(img_dir_input.value.strip()))
                 ui.button(icon='folder_open', on_click=browse_images).props(
-                    'flat dense color=accent').tooltip('Browse for images')
+                    'flat dense').classes('fs-btn-icon').tooltip('Browse for images')
 
             # ── Output directory ───────────────────────────────────────────────
-            ui.label('Output Directory').classes('text-xs fs-text-muted mt-1')
-            with ui.row().classes('w-full gap-1 items-center'):
-                ui.input(placeholder='Path for results...').classes('flex-1') \
+            ui.label('Output folder').classes('text-xs fs-text-secondary mt-2')
+            with ui.row().classes('w-full gap-1 items-center no-wrap'):
+                ui.input(placeholder='Path for results').classes('flex-1') \
                     .props('dense dark outlined').bind_value(STATE, 'output_dir')
                 ui.button(icon='folder_open', on_click=browse_output).props(
-                    'flat dense color=primary')
+                    'flat dense').classes('fs-btn-icon').tooltip('Browse for output folder')
 
-            # ── Image selector ─────────────────────────────────────────────────
-            ui.label('Image').classes('text-xs fs-text-muted mt-1')
-            image_select = ui.select(
-                options=[],
-                label='Select image',
-                on_change=lambda e: STATE.select_image(e.value) if e.value else None,
-            ).classes('w-full').props('dense dark outlined')
-
-            # ── Prev / Next ────────────────────────────────────────────────────
-            with ui.row().classes('w-full gap-2 justify-center'):
+            # ── Image selector + Prev / Next ───────────────────────────────────
+            ui.label('Image').classes('text-xs fs-text-secondary mt-2')
+            with ui.row().classes('w-full gap-1 items-center no-wrap'):
+                image_select = ui.select(
+                    options=[],
+                    on_change=lambda e: STATE.select_image(e.value) if e.value else None,
+                ).classes('flex-1 min-w-0').props('dense dark outlined')
                 ui.button(icon='chevron_left', on_click=lambda: STATE.step_image(-1)).props(
-                    'flat dense color=primary').tooltip('Previous image')
+                    'flat dense').classes('fs-btn-icon').tooltip('Previous image')
                 ui.button(icon='chevron_right', on_click=lambda: STATE.step_image(+1)).props(
-                    'flat dense color=primary').tooltip('Next image')
+                    'flat dense').classes('fs-btn-icon').tooltip('Next image')
 
             # ── Preview cache progress (hidden when done) ──────────────────────
-            ui.label().classes('text-xs fs-text-subtle italic w-full text-center') \
+            ui.label().classes('text-xs fs-text-muted fs-num w-full mt-1') \
                 .bind_text_from(STATE, 'preview_done',
                                 backward=lambda d: f'Preparing previews {d} / {STATE.preview_total}') \
                 .bind_visibility_from(STATE, 'preview_done', backward=lambda d: d < STATE.preview_total)

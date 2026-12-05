@@ -14,37 +14,40 @@ def _stat(result, key: str) -> str:
 def build_results_tab() -> None:
     """RESULTS tab — summary stats + histogram placeholder + export buttons."""
 
-    with ui.column().classes('w-full gap-4 p-4'):
+    with ui.column().classes('w-full gap-4 py-2'):
 
         # ── Summary stat cards (rebind when STATE.result is replaced) ──────────
-        with ui.row().classes('w-full gap-3 flex-wrap'):
+        with ui.element('div').classes('w-full grid grid-cols-2 lg:grid-cols-4 gap-3'):
             for key, title in [
-                ('mean', 'Mean Diameter'),
-                ('std', 'Std Dev'),
-                ('median', 'Median'),
-                ('count', 'Fiber Count'),
+                ('mean', 'Mean diameter'),
+                ('median', 'Median diameter'),
+                ('std', 'Standard deviation'),
+                ('count', 'Fibers measured'),
             ]:
-                with ui.card().classes('fs-bg-surface p-4 min-w-[130px] items-center gap-1'):
-                    ui.label().classes('text-2xl font-bold fs-text-primary') \
+                with ui.card().classes('fs-card p-5 gap-2'):
+                    ui.label(title).classes('text-sm fs-text-secondary')
+                    ui.label().classes('text-3xl font-medium fs-text-normal fs-num leading-none') \
                         .bind_text_from(STATE, 'result', backward=lambda r, k=key: _stat(r, k))
-                    ui.label(title).classes('text-xs fs-text-muted')
 
         # ── Histogram placeholder ──────────────────────────────────────────────
-        with ui.card().classes('w-full fs-bg-surface p-4 gap-2'):
+        with ui.card().classes('w-full fs-card p-5 gap-2'):
             with ui.row().classes('items-center justify-between w-full'):
-                ui.label('Diameter Histogram').classes('text-sm fs-text-normal font-medium')
-            with ui.column().classes('w-full items-center py-8'):
-                ui.icon('bar_chart', size='3rem').classes('fs-text-faint')
-                ui.label('Run pipeline to see results.').classes(
-                    'fs-text-faint italic text-sm')
+                ui.label('Diameter distribution').classes('text-base fs-text-normal font-medium')
+                ui.label('µm').classes('text-xs fs-mono fs-text-muted')
+            with ui.column().classes('w-full items-center justify-center gap-2 h-72'):
+                ui.icon('bar_chart', size='32px').classes('fs-text-muted')
+                ui.label('Run the pipeline to see the distribution').classes(
+                    'fs-text-secondary text-sm')
             # Phase 2: ui.plotly histogram built from the measurement table, not pixels (REQ-40)
 
         # ── Export buttons (not wired yet) ─────────────────────────────────────
         with ui.row().classes('gap-2 flex-wrap'):
             ui.button('Download CSV', icon='download').props(
-                'outline color=primary').classes('text-sm').tooltip('Export per-fiber measurements')
-            ui.button('Download Annotated Image', icon='image').props(
-                'outline color=primary').classes('text-sm').tooltip('PNG with fiber overlays')
-            ui.button('Download All (ZIP)', icon='folder_zip').props(
-                'outline color=primary').classes('text-sm').tooltip(
-                'CSV + annotated image + stats JSON')
+                'unelevated no-caps').classes('text-sm fs-btn-secondary').tooltip(
+                'Per-fiber measurements')
+            ui.button('Download annotated image', icon='image').props(
+                'unelevated no-caps').classes('text-sm fs-btn-secondary').tooltip(
+                'PNG with fiber overlays')
+            ui.button('Download all (ZIP)', icon='folder_zip').props(
+                'unelevated no-caps').classes('text-sm fs-btn-secondary').tooltip(
+                'CSV, annotated image and stats JSON')
