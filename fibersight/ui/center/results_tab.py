@@ -19,10 +19,10 @@ def build_results_tab() -> None:
         # ── Summary stat cards (rebind when STATE.result is replaced) ──────────
         with ui.element('div').classes('w-full grid grid-cols-2 lg:grid-cols-4 gap-3'):
             for key, title in [
-                ('mean', 'Mean diameter'),
-                ('median', 'Median diameter'),
+                ('mean', 'Mean diameter (MIC)'),
+                ('median', 'Median diameter (MIC)'),
                 ('std', 'Standard deviation'),
-                ('count', 'Fibers measured'),
+                ('count', 'Regions measured'),
             ]:
                 with ui.card().classes('fs-card p-5 gap-2'):
                     ui.label(title).classes('text-sm fs-text-secondary')

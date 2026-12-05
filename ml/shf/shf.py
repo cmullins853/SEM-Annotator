@@ -394,7 +394,7 @@ class ImagePatchify:
             if pywt is None:
                 raise ImportError(
                     "PyWavelets ('pywt') is required for method='wavelet'. "
-                    "Install it via `pip install pywavelets` or `uv sync --extra inference`."
+                    "Install it via `pip install pywavelets` or `uv sync`."
                 )
             img_f = grey_img.astype(np.float32)
             _, (cH, cV, cD) = pywt.dwt2(img_f, "db1")
