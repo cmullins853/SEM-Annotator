@@ -14,8 +14,8 @@ Rules for whatever goes in here:
 - Fail by raising, or by returning a StageResult(success=False, error='message naming the problem').
 - Load models once (module-level cache), not per call.
 
-torch and the `ml` package are imported lazily, so the GUI starts without the
-`inference` extra; running the pipeline then fails with a message saying what to install.
+torch and the `ml` package are imported lazily (they are base dependencies, but loading
+them is slow), so the GUI starts fast; a broken install fails the run with a message.
 """
 from __future__ import annotations
 from dataclasses import dataclass
@@ -118,7 +118,7 @@ def _require_inference_packages() -> None:
         import transformers  # noqa: F401
     except ImportError as exc:
         raise RuntimeError(
-            f'Inference packages missing ({exc.name}). Run: uv sync --extra inference') from exc
+            f'Inference packages missing ({exc.name}). Run: uv sync') from exc
 
 
 def _find_seg_checkpoint() -> Path:

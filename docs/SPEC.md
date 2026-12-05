@@ -43,7 +43,7 @@ the embedded scale bar, runs a **pre-trained** model, and exports measurements.
 | `ml/` | Model, SHF, training, CLI inference/measurement, dataset prep, cluster job |
 | `scripts/` | Legacy desktop tools, retired one by one (`scripts/README.md`) |
 | `weights/` | Model weights, git-ignored (`weights/README.md`) |
-| `tests/` | `python -m tests.test_session`, `python -m tests.test_preview`, `python -m tests.test_pipeline` (inference extra) |
+| `tests/` | `python -m tests.test_session`, `python -m tests.test_preview`, `python -m tests.test_pipeline` |
 
 `fibersight/` never imports `ml/` except inside `pipeline.py`. `ml/` never imports
 `fibersight/`.
@@ -52,9 +52,10 @@ the embedded scale bar, runs a **pre-trained** model, and exports measurements.
 
 | Command | Gets | For |
 |---|---|---|
-| `uv sync` | NiceGUI, numpy, OpenCV, Pillow | GUI, scale calibration, browsing |
-| `uv sync --extra inference` | + torch, timm, transformers, tqdm | running the trained model |
-| `uv sync --extra train` | + torchvision, accelerate, matplotlib, rasterio, nvidia-ml-py | training, dataset prep |
+| `uv sync` | NiceGUI, numpy, OpenCV, Pillow, torch, torchvision, timm, transformers, matplotlib, PyWavelets, tqdm | GUI and the full pipeline (with `weights/`) |
+| `uv sync --extra train` | + accelerate, rasterio, nvidia-ml-py | training, dataset prep |
+
+`--extra inference` is an empty alias kept for old commands (Q7, 2026-12-05).
 
 torch comes from PyPI: a CUDA build on Linux, CPU on Windows/macOS. The Compute
 Canada job (`ml/batch-run.sh`) uses the cluster's wheelhouse and Python 3.12, not the
@@ -252,7 +253,7 @@ computed, Q5) and replaced by `min_feret_um`, `area_um2` and the centroid. The c
 plan called for. Still to do: fold the duplicated helpers into one place (`GDTModelWrapper`,
 `reconstruct_batch_preds`, `_autocast_ctx`, `get_scaling_params`/`scale_to_u8`), move
 `DepthAnythingPredictor` from `scripts/` into `ml/`, and stop the inference modules importing
-`ml.train.*` (which is why `matplotlib` and `torchvision` sit in the `inference` extra).
+`ml.train.*` (which is why `matplotlib` and `torchvision` are base dependencies).
 
 **Where new ML files go:** architectures `ml/model/`, patchify `ml/shf/`, training
 `ml/train/`, inference/measurement and dataset prep in `ml/`, dependencies in the
@@ -339,7 +340,7 @@ Answer these before Phase B. The answers become F-requirements above.
    vary by instrument (the JPG sample has no bar), so auto-detecting the bar may beat any default.
 5. **Orientation and length.** v0.2 promised per-fiber orientation and length, which the ML code doesn't compute. Keep as a future metric (needs skeletonization), or drop from the result type? **Interim 2026-12-05:** dropped from `FiberMeasurement` until skeletonization exists; confirm.
 6. **Large images.** The single pass resizes to 1024² (non-square images are stretched before inference). The tiled path measures per tile, so fibers are cut at tile edges. Which path should the GUI use, and above what size? **Answered 2026-12-05:** `predict_segmentation` tiling above 1024 px, overlap 128, probabilities stitched before contours (no cut fibers).
-7. **Inference in the base install?** Plug-and-play users need torch to run the model. Once Phase B lands, should `inference` move into the base dependencies (so `uv sync` is enough), leaving only `train` as an extra?
+7. **Inference in the base install?** Plug-and-play users need torch to run the model. Once Phase B lands, should `inference` move into the base dependencies (so `uv sync` is enough), leaving only `train` as an extra? **Answered 2026-12-05:** yes, inference packages (plus PyWavelets) are base dependencies; `uv sync` runs the full pipeline.
 8. **GPU on Windows.** Locked torch is CPU-only on Windows. Is CPU inference fast enough on target machines, or should we add a CUDA (or Intel XPU) torch index?
 9. **Weights distribution.** How do users get `weights/`: a release download, Hugging Face, Git LFS? How big is the checkpoint?
 10. **Paper scope.** Is the GUI a companion tool (appendix) or a core contribution? (v0.2 Q7, still open.)

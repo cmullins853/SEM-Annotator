@@ -5,7 +5,7 @@ Exercises the real image loading, ROI crop, depth thresholding, tiled
 measurement. Only the two networks are replaced: the "segmentation model" marks
 bright pixels as fiber, the "depth model" returns brightness as depth.
 
-Needs the inference extra (uv sync --extra inference). Run: python -m tests.test_pipeline
+Run: python -m tests.test_pipeline
 """
 import tempfile
 from pathlib import Path

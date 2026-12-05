@@ -9,7 +9,7 @@ Measure fiber diameters in SEM images. Two halves share this repo:
 
 They meet at one function, `fibersight/pipeline.py::run_pipeline`: Depth Anything V2
 masking → SHF segmentation (`ml/infer_images.py`) → MIC / min-Feret diameters. It needs
-`uv sync --extra inference` and the weights in `weights/`.
+the weights in `weights/` (see weights/README.md); `uv sync` installs everything else.
 
 **[docs/SPEC.md](docs/SPEC.md) is the spec**: architecture, the rules new UI code must
 follow, feature status, the pipeline contract, roadmap and open questions.
@@ -40,14 +40,13 @@ scripts/                legacy desktop tools, to be retired (see scripts/README.
 weights/                model weights, git-ignored (see weights/README.md)
 docs/                   SPEC.md (current); archive/ (v0.2 GUI spec, Synplex resilience spec)
 tests/                  python -m tests.test_session ; python -m tests.test_preview
-                        python -m tests.test_pipeline   (needs the inference extra)
+                        python -m tests.test_pipeline
 ```
 
 ## FiberSight (GUI)
 
 ```bash
-uv sync                          # GUI only (Python 3.13, NiceGUI 3.18)
-uv sync --extra inference        # + torch/timm/transformers to run the model
+uv sync                          # GUI + full pipeline (Python 3.13, NiceGUI 3.18, torch)
 uv sync --extra train            # + training and dataset-prep packages
 uv run python main.py            # http://127.0.0.1:8888
 uv run python main.py --debug    # skip the model-weights check
@@ -61,7 +60,7 @@ is offered back on startup. Read [docs/SPEC.md §3](docs/SPEC.md) before adding 
 ## ML tools (command line)
 
 ```bash
-uv sync --extra train            # or --extra inference for the inference CLIs only
+uv sync --extra train            # plain `uv sync` is enough for the inference CLIs
 ```
 
 All commands run from the repo root.

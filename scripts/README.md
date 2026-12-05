@@ -4,7 +4,7 @@ These are the original OpenCV/tkinter desktop tools from before the FiberSight G
 They still work, but each is meant to be **deleted once the GUI covers its job**.
 Don't build new features here; build them in `fibersight/`.
 
-Run from the repo root after `uv sync --extra inference`:
+Run from the repo root after `uv sync`:
 
 | Script | What it does | Replaced by (in the GUI) | Delete when |
 |---|---|---|---|
