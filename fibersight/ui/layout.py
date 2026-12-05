@@ -39,32 +39,33 @@ def build_page() -> None:
     # ── Model warning banner ───────────────────────────────────────────────────
     with ui.element('div').classes('w-full') as banner:
         with ui.row().classes(
-                'w-full items-center gap-2 px-4 py-2 fs-bg-warn border-b fs-border-warn'):
-            ui.icon('warning', color='warning').classes('fs-text-warn-icon')
+                'w-full items-center gap-2 px-6 py-2 fs-bg-warn border-b fs-border-warn'):
+            ui.icon('warning_amber', size='18px').classes('fs-text-warn')
             ui.label(
-                'Model weights not found — pipeline disabled. '
-                'See weights/README.md for setup, then restart.'
-            ).classes('fs-text-warn text-sm')
+                'Model weights not found, so the pipeline is off. '
+                'Set them up as described in weights/README.md, then restart.'
+            ).classes('fs-text-normal text-sm')
     banner.bind_visibility_from(STATE, 'models_ok', backward=lambda ok: not ok)
 
     # ── Header ─────────────────────────────────────────────────────────────────
-    with ui.header(elevated=True).classes(
-            'fs-bg-surface border-b fs-border-primary items-center py-2'):
+    with ui.header(elevated=False).classes(
+            'fs-bg-surface border-b fs-border items-center py-2 px-4'):
         build_header()
 
     # ── Center content ─────────────────────────────────────────────────────────
     # Built before the drawer so the viewer's draw hooks are in `page` first.
-    with ui.column().classes('w-full min-h-screen fs-bg-main p-4 gap-4'):
+    with ui.column().classes('w-full min-h-screen fs-bg-main px-6 py-4 gap-4'):
 
-        with ui.tabs().classes('w-full') as tabs:
-            img_tab = ui.tab('IMAGE', icon='image')
-            depth_tab_el = ui.tab('DEPTH MAP', icon='layers')
-            seg_tab_el = ui.tab('SEG', icon='grain')
-            results_tab_el = ui.tab('RESULTS', icon='bar_chart')
+        with ui.tabs().classes('w-full fs-tabs').props(
+                'no-caps inline-label align=left indicator-color=primary') as tabs:
+            img_tab = ui.tab('Image', icon='image')
+            depth_tab_el = ui.tab('Depth map', icon='layers')
+            seg_tab_el = ui.tab('Segmentation', icon='grain')
+            results_tab_el = ui.tab('Results', icon='bar_chart')
         depth_tab_el.bind_visibility_from(STATE, 'advanced_mode')
         seg_tab_el.bind_visibility_from(STATE, 'advanced_mode')
 
-        with ui.tab_panels(tabs, value=img_tab).classes('w-full'):
+        with ui.tab_panels(tabs, value=img_tab, animated=False).classes('w-full bg-transparent'):
             with ui.tab_panel(img_tab):
                 viewer_sync = build_image_viewer(page)
             with ui.tab_panel(depth_tab_el):
@@ -77,8 +78,8 @@ def build_page() -> None:
         log_sync = build_pipeline_log()
 
     # ── Left drawer (sidebar) ──────────────────────────────────────────────────
-    with ui.left_drawer(value=True, fixed=True, bordered=True).classes(
-            'fs-bg-surface overflow-y-auto py-3 px-2 gap-2'):
+    with ui.left_drawer(value=True, fixed=True, bordered=True).props('width=280').classes(
+            'fs-bg-sidebar overflow-y-auto p-0 gap-0'):
         dir_sync = build_data_directory()
         scale_sync = build_scale_calibration(page)
         build_roi_crop()
@@ -86,10 +87,10 @@ def build_page() -> None:
         build_run_controls()
 
     # ── FAB — Run Pipeline ─────────────────────────────────────────────────────
-    with ui.page_sticky(position='bottom-right', x_offset=18, y_offset=18):
-        ui.button('Run Pipeline', icon='play_arrow',
+    with ui.page_sticky(position='bottom-right', x_offset=24, y_offset=24):
+        ui.button('Run pipeline', icon='play_arrow',
                   on_click=lambda: background_tasks.create(run_job(), name='pipeline'),
-                  ).props('fab color=primary').classes('shadow-lg').bind_enabled_from(STATE, 'can_run')
+                  ).props('fab unelevated no-caps color=primary text-color=dark').bind_enabled_from(STATE, 'can_run')
 
     # ── Reconcile loop (REQ-10..15) ────────────────────────────────────────────
     view: dict = {'status': None}           # what this page last showed (REQ-05)
@@ -133,13 +134,15 @@ async def _offer_resume() -> None:
     _resume['holder'] = client
     saved_at = time.strftime('%Y-%m-%d %H:%M', time.localtime(os.path.getmtime(session.SESSION_PATH)))
     with ui.dialog() as dlg, ui.card():
-        ui.label('Resume previous session?').classes('text-lg font-semibold')
-        ui.label(saved['image_dir']).classes('text-sm font-mono')
-        ui.label(f'{saved.get("selected_image") or "no image selected"} · saved {saved_at}').classes(
-            'text-xs fs-text-muted')
-        with ui.row().classes('w-full justify-end'):
-            ui.button('Start fresh', on_click=lambda: dlg.submit('fresh')).props('flat')
-            ui.button('Resume', on_click=lambda: dlg.submit('resume')).props('color=primary')
+        ui.label('Resume previous session?').classes('text-lg font-medium')
+        ui.label(saved['image_dir']).classes('text-sm fs-mono fs-text-secondary')
+        ui.label(f'{saved.get("selected_image") or "No image selected"} · saved {saved_at}').classes(
+            'text-xs fs-text-muted fs-num')
+        with ui.row().classes('w-full justify-end gap-2 pt-2'):
+            ui.button('Start fresh', on_click=lambda: dlg.submit('fresh'), color=None).props(
+                'unelevated no-caps').classes('fs-btn-secondary')
+            ui.button('Resume', on_click=lambda: dlg.submit('resume')).props(
+                'unelevated no-caps color=primary text-color=dark')
     try:
         answer = await dlg
     finally:                                # also on cancel: release only if still ours

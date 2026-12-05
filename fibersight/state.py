@@ -135,11 +135,11 @@ class AppState:
     @property
     def run_hint(self) -> str:
         if not self.models_ok:
-            return 'Model weights missing — see weights/README.md.'
+            return 'Model weights missing, see weights/README.md'
         if not self.selected_image:
-            return 'Load an image first.'
+            return 'Load an image to run'
         if not self.scale_confirmed:
-            return 'Calibrate scale to enable run.'
+            return 'Calibrate the scale to run'
         if self.status == 'running':
             return 'Pipeline running…'
         return ''
