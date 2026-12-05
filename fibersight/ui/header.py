@@ -23,5 +23,5 @@ def build_header() -> None:
         ui.switch('Advanced').bind_value(STATE, 'advanced_mode').props(
             'dense color=primary').classes('text-sm fs-text-secondary')
 
-        ui.button('Shut down', icon='power_settings_new', on_click=app.shutdown).props(
+        ui.button('Shut down', icon='power_settings_new', on_click=app.shutdown, color=None).props(
             'flat dense no-caps').classes('fs-btn-icon text-sm px-2')

@@ -34,7 +34,7 @@ def build_data_directory() -> Callable[[], None]:
                     .classes('flex-1').props('dense dark outlined')
                 img_dir_input.on('keydown.enter', lambda: set_dir(img_dir_input.value.strip()))
                 img_dir_input.on('blur', lambda: set_dir(img_dir_input.value.strip()))
-                ui.button(icon='folder_open', on_click=browse_images).props(
+                ui.button(icon='folder_open', on_click=browse_images, color=None).props(
                     'flat dense').classes('fs-btn-icon').tooltip('Browse for images')
 
             # ── Output directory ───────────────────────────────────────────────
@@ -42,7 +42,7 @@ def build_data_directory() -> Callable[[], None]:
             with ui.row().classes('w-full gap-1 items-center no-wrap'):
                 ui.input(placeholder='Path for results').classes('flex-1') \
                     .props('dense dark outlined').bind_value(STATE, 'output_dir')
-                ui.button(icon='folder_open', on_click=browse_output).props(
+                ui.button(icon='folder_open', on_click=browse_output, color=None).props(
                     'flat dense').classes('fs-btn-icon').tooltip('Browse for output folder')
 
             # ── Image selector + Prev / Next ───────────────────────────────────
@@ -52,9 +52,9 @@ def build_data_directory() -> Callable[[], None]:
                     options=[],
                     on_change=lambda e: STATE.select_image(e.value) if e.value else None,
                 ).classes('flex-1 min-w-0').props('dense dark outlined')
-                ui.button(icon='chevron_left', on_click=lambda: STATE.step_image(-1)).props(
+                ui.button(icon='chevron_left', on_click=lambda: STATE.step_image(-1), color=None).props(
                     'flat dense').classes('fs-btn-icon').tooltip('Previous image')
-                ui.button(icon='chevron_right', on_click=lambda: STATE.step_image(+1)).props(
+                ui.button(icon='chevron_right', on_click=lambda: STATE.step_image(+1), color=None).props(
                     'flat dense').classes('fs-btn-icon').tooltip('Next image')
 
             # ── Preview cache progress (hidden when done) ──────────────────────

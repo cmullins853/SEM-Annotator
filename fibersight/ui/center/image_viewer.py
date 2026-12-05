@@ -68,12 +68,12 @@ def build_image_viewer(page: dict) -> Callable[[], None]:
             filename_label = ui.label('No image loaded').classes(
                 'text-sm fs-mono fs-text-secondary truncate max-w-[60%]')
             with ui.row().classes('items-center gap-1'):
-                ui.button(icon='zoom_out', on_click=lambda: _do_zoom(-25)).props(
+                ui.button(icon='zoom_out', on_click=lambda: _do_zoom(-25), color=None).props(
                     'flat dense size=sm').classes('fs-btn-icon').tooltip('Zoom out (−25%)')
                 zoom_label = ui.label('100%').classes('text-xs fs-mono fs-text-secondary w-12 text-center')
-                ui.button(icon='zoom_in', on_click=lambda: _do_zoom(+25)).props(
+                ui.button(icon='zoom_in', on_click=lambda: _do_zoom(+25), color=None).props(
                     'flat dense size=sm').classes('fs-btn-icon').tooltip('Zoom in (+25%)')
-                ui.button(icon='fit_screen', on_click=lambda: _do_zoom(0)).props(
+                ui.button(icon='fit_screen', on_click=lambda: _do_zoom(0), color=None).props(
                     'flat dense size=sm').classes('fs-btn-icon').tooltip('Reset zoom')
 
         # ── Drawing tips banner (hidden when not drawing) ──────────────────────

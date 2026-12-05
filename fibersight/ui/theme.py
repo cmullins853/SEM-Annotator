@@ -89,6 +89,8 @@ def apply_theme() -> None:
         /* ── Fields ─────────────────────────────────────────────────────── */
         .q-field--outlined .q-field__control {{ border-radius: 8px; background: {RAISED_BG}; }}
         .q-field--outlined .q-field__control:before {{ border-color: {HAIRLINE_FIELD}; }}
+        .q-field__native::placeholder, .q-field__input::placeholder {{
+            color: {TEXT_MUTED}; opacity: 1; }}
         .q-field--outlined:hover .q-field__control:before {{ border-color: rgba(237, 237, 237, 0.24); }}
 
         /* ── Tabs ───────────────────────────────────────────────────────── */

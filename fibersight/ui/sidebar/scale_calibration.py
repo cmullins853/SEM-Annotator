@@ -47,15 +47,15 @@ def build_scale_calibration(page: dict) -> Callable[[], None]:
             # idle:     [Draw Scale Line]
             # drawing:  [Cancel]
             # drawn:    [Retry]  [Confirm]
-            draw_btn = ui.button('Draw scale line', icon='edit').props(
+            draw_btn = ui.button('Draw scale line', icon='edit', color=None).props(
                 'unelevated no-caps').classes('w-full mt-2 fs-btn-secondary')
-            cancel_btn = ui.button('Cancel', icon='close').props(
+            cancel_btn = ui.button('Cancel', icon='close', color=None).props(
                 'unelevated no-caps').classes('w-full mt-2 fs-btn-secondary')
             with ui.row().classes('w-full gap-2 mt-2 no-wrap'):
-                retry_btn = ui.button('Retry', icon='refresh').props(
+                retry_btn = ui.button('Retry', icon='refresh', color=None).props(
                     'unelevated no-caps').classes('flex-1 fs-btn-secondary')
                 confirm_btn = ui.button('Confirm', icon='check').props(
-                    'unelevated no-caps color=primary').classes('flex-1')
+                    'unelevated no-caps color=primary text-color=dark').classes('flex-1')
 
             # ── Status ─────────────────────────────────────────────────────────
             with ui.row().classes('w-full items-center gap-2 mt-1'):

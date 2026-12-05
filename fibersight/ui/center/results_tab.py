@@ -42,12 +42,12 @@ def build_results_tab() -> None:
 
         # ── Export buttons (not wired yet) ─────────────────────────────────────
         with ui.row().classes('gap-2 flex-wrap'):
-            ui.button('Download CSV', icon='download').props(
+            ui.button('Download CSV', icon='download', color=None).props(
                 'unelevated no-caps').classes('text-sm fs-btn-secondary').tooltip(
                 'Per-fiber measurements')
-            ui.button('Download annotated image', icon='image').props(
+            ui.button('Download annotated image', icon='image', color=None).props(
                 'unelevated no-caps').classes('text-sm fs-btn-secondary').tooltip(
                 'PNG with fiber overlays')
-            ui.button('Download all (ZIP)', icon='folder_zip').props(
+            ui.button('Download all (ZIP)', icon='folder_zip', color=None).props(
                 'unelevated no-caps').classes('text-sm fs-btn-secondary').tooltip(
                 'CSV, annotated image and stats JSON')

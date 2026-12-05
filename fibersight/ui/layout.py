@@ -90,7 +90,7 @@ def build_page() -> None:
     with ui.page_sticky(position='bottom-right', x_offset=24, y_offset=24):
         ui.button('Run pipeline', icon='play_arrow',
                   on_click=lambda: background_tasks.create(run_job(), name='pipeline'),
-                  ).props('fab unelevated no-caps color=primary').bind_enabled_from(STATE, 'can_run')
+                  ).props('fab unelevated no-caps color=primary text-color=dark').bind_enabled_from(STATE, 'can_run')
 
     # ── Reconcile loop (REQ-10..15) ────────────────────────────────────────────
     view: dict = {'status': None}           # what this page last showed (REQ-05)
@@ -139,10 +139,10 @@ async def _offer_resume() -> None:
         ui.label(f'{saved.get("selected_image") or "No image selected"} · saved {saved_at}').classes(
             'text-xs fs-text-muted fs-num')
         with ui.row().classes('w-full justify-end gap-2 pt-2'):
-            ui.button('Start fresh', on_click=lambda: dlg.submit('fresh')).props(
+            ui.button('Start fresh', on_click=lambda: dlg.submit('fresh'), color=None).props(
                 'unelevated no-caps').classes('fs-btn-secondary')
             ui.button('Resume', on_click=lambda: dlg.submit('resume')).props(
-                'unelevated no-caps color=primary')
+                'unelevated no-caps color=primary text-color=dark')
     try:
         answer = await dlg
     finally:                                # also on cancel: release only if still ours
