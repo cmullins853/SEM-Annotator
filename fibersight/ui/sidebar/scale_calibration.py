@@ -43,6 +43,19 @@ def build_scale_calibration(page: dict) -> Callable[[], None]:
                 ).props('dense dark outlined suffix=µm/px').classes('flex-1')
 
 
+            # ── Nudge the drawn line (drawn state only) ────────────────────────
+            with ui.row().classes('items-center gap-2 w-full no-wrap') as adjust_row:
+                ui.label('Adjust').classes('text-xs fs-text-secondary w-20 shrink-0')
+                end_toggle = ui.toggle({0: 'Start', 1: 'End'}, value=1).props(
+                    'dense spread no-caps unelevated color=dark text-color=grey-5 '
+                    'toggle-color=secondary toggle-text-color=white'
+                ).classes('flex-1 text-sm fs-border border rounded-lg') \
+                    .tooltip('End to move (or click near it on the image)')
+                ui.button(icon='chevron_left', on_click=lambda: page['nudge'](-1, 0), color=None).props(
+                    'flat dense size=sm').classes('fs-btn-icon').tooltip('Move 1 px left (Left arrow)')
+                ui.button(icon='chevron_right', on_click=lambda: page['nudge'](1, 0), color=None).props(
+                    'flat dense size=sm').classes('fs-btn-icon').tooltip('Move 1 px right (Right arrow)')
+
             # ── Button group — three states ────────────────────────────────────
             # idle:     [Draw Scale Line]
             # drawing:  [Cancel]
@@ -53,9 +66,9 @@ def build_scale_calibration(page: dict) -> Callable[[], None]:
                 'unelevated no-caps').classes('w-full mt-2 fs-btn-secondary')
             with ui.row().classes('w-full gap-2 mt-2 no-wrap'):
                 retry_btn = ui.button('Retry', icon='refresh', color=None).props(
-                    'unelevated no-caps').classes('flex-1 fs-btn-secondary')
+                    'unelevated no-caps no-wrap').classes('flex-1 fs-btn-secondary')
                 confirm_btn = ui.button('Confirm', icon='check').props(
-                    'unelevated no-caps color=primary text-color=dark').classes('flex-1')
+                    'unelevated no-caps no-wrap color=primary text-color=dark').classes('flex-1')
 
             # ── Status ─────────────────────────────────────────────────────────
             with ui.row().classes('w-full items-center gap-2 mt-1'):
@@ -67,6 +80,7 @@ def build_scale_calibration(page: dict) -> Callable[[], None]:
         cancel_btn.set_visibility(mode == 'drawing')
         retry_btn.set_visibility(mode == 'drawn')
         confirm_btn.set_visibility(mode == 'drawn')
+        adjust_row.set_visibility(mode == 'drawn')
 
     def recompute() -> None:
         known = known_length_input.value
@@ -76,6 +90,7 @@ def build_scale_calibration(page: dict) -> Callable[[], None]:
     # ── Button actions ─────────────────────────────────────────────────────────
     def on_draw() -> None:
         px_dist_label.set_text('—')
+        end_toggle.set_value(1)
         page['start_draw']()
         show('drawing')
 
@@ -104,6 +119,8 @@ def build_scale_calibration(page: dict) -> Callable[[], None]:
     confirm_btn.on_click(on_confirm)
     known_length_input.on_value_change(recompute)
     page['line_drawn'] = line_drawn
+    page['end_selected'] = end_toggle.set_value
+    end_toggle.on_value_change(lambda e: page['select_end'](e.value))
     show('idle')
 
     # ── Reconcile step: follow STATE (restore, image switch, other tabs) ───────
