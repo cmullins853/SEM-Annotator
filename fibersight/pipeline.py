@@ -1,19 +1,28 @@
 """THE seam between the GUI and the ML code. Everything the GUI knows about models is here.
 
-Currently a STUB that returns dummy data. To wire real models, replace the body of
-`run_pipeline` (calling into `ml/`, e.g. the steps in `ml/sam_infer_diameters.py::process_image`)
-and keep its signature and return types. See docs/SPEC.md §5.
+`run_pipeline` runs three stages on one image (docs/SPEC.md §5):
+
+1. depth         Depth Anything V2 -> depth map -> threshold (Otsu or manual) -> keep the
+                 top layer. Optional (`config.use_depth`); the bottom ROI crop always applies.
+2. segmentation  SHF segmentation model (`ml.infer_images.predict_segmentation`), tiled with
+                 overlap above `TILE_SIZE` px -> binary mask -> one region per outer contour.
+3. diameters     Per region: MIC and min-Feret diameter (`ml.sam_polygon_diameters`), in µm.
 
 Rules for whatever goes in here:
 - It runs in a worker thread (asyncio.to_thread): no `nicegui` imports, no UI.
 - Report progress only through `on_stage_complete`; the GUI turns it into log + progress.
 - Fail by raising, or by returning a StageResult(success=False, error='message naming the problem').
 - Load models once (module-level cache), not per call.
+
+torch and the `ml` package are imported lazily (they are base dependencies, but loading
+them is slow), so the GUI starts fast; a broken install fails the run with a message.
 """
 from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Generic, TypeVar
+import threading
+import time
+from typing import Any, Callable, Generic, TypeVar
 import numpy as np
 
 WEIGHTS_DIR = Path(__file__).resolve().parent.parent / 'weights'
@@ -21,6 +30,12 @@ DEPTH_MODEL_PATH = WEIGHTS_DIR / 'depth_anything_v2_small'
 SEG_MODEL_PATH = WEIGHTS_DIR / 'fiber_segmentation'
 
 STAGES = ('depth', 'segmentation', 'diameters')   # order of on_stage_complete calls
+
+# Segmentation / measurement defaults (match the ml CLI defaults)
+SEG_THRESHOLD = 0.5         # probability -> foreground
+MIN_AREA_PX = 16.0          # drop regions smaller than this (px²)
+TILE_SIZE = 1024            # tile images larger than this, probabilities stitched
+TILE_OVERLAP = 128
 
 T = TypeVar('T')
 
@@ -36,33 +51,37 @@ class StageResult(Generic[T]):
     data: T | None = None
     error: str | None = None
     duration_sec: float = 0.0
+    skipped: bool = False       # stage turned off by config (success=True, data=None)
 
 
 @dataclass
 class DepthOutput:
-    depth_map: np.ndarray       # uint8, same size as input
-    depth_mask: np.ndarray      # binary mask of topmost layer
-    threshold_value: int
+    depth_map: np.ndarray       # uint8, same size as input (0 in the cropped strip)
+    depth_mask: np.ndarray      # uint8 0/1, top layer kept for segmentation
+    threshold_value: int        # threshold actually applied (Otsu or manual)
 
 
 @dataclass
 class SegmentationOutput:
-    instance_mask: np.ndarray   # 0=bg, 1..N=fibers (labeled int array)
-    fiber_count: int
+    instance_mask: np.ndarray   # int32, 0=bg, 1..N = regions (one per outer contour)
+    fiber_count: int            # N regions; crossing fibers merge into one region
+    prob_map: np.ndarray        # float32 0..1, same size as input
 
 
 @dataclass
 class FiberMeasurement:
-    fiber_id: int
-    diameter_um: float
-    orientation_deg: float
-    length_um: float
+    fiber_id: int               # region id, matches instance_mask labels
+    diameter_um: float          # MIC (maximum inscribed circle) diameter
+    min_feret_um: float         # minimum Feret (caliper) width
+    area_um2: float
+    centroid_x_px: float
+    centroid_y_px: float
 
 
 @dataclass
 class DiameterOutput:
     fibers: list[FiberMeasurement]
-    mean_diameter: float
+    mean_diameter: float        # MIC, µm
     std_diameter: float
     median_diameter: float
 
@@ -80,48 +99,190 @@ class PipelineResult:
 
 @dataclass
 class PipelineConfig:
+    use_depth: bool = True
     depth_threshold_auto: bool = True
-    depth_threshold_manual: int = 128
+    depth_threshold_manual: int = 80
     roi_crop_bottom_pct: float = 0.0
 
 
-# STUB — returns dummy data
+# ── Model cache (loaded once, shared by all runs) ──────────────────────────────
+
+_models: dict[str, Any] = {}
+_models_lock = threading.Lock()
+
+
+def _require_inference_packages() -> None:
+    try:
+        import torch  # noqa: F401
+        import timm  # noqa: F401
+        import transformers  # noqa: F401
+    except ImportError as exc:
+        raise RuntimeError(
+            f'Inference packages missing ({exc.name}). Run: uv sync') from exc
+
+
+def _find_seg_checkpoint() -> Path:
+    if SEG_MODEL_PATH.is_file():
+        return SEG_MODEL_PATH
+    for pattern in ('**/best_model_*.pth', '**/best_model.pth', '**/*.pth', '**/*.pt'):
+        found = sorted(SEG_MODEL_PATH.glob(pattern))
+        if found:
+            return found[0]
+    raise FileNotFoundError(f'No segmentation checkpoint (*.pth) under {SEG_MODEL_PATH}')
+
+
+def _seg_model():
+    with _models_lock:
+        if 'seg' not in _models:
+            _require_inference_packages()
+            from ml.infer_images import load_shf_checkpoint
+            loaded = load_shf_checkpoint(_find_seg_checkpoint(), device='auto', task='segmentation')
+            if loaded.task != 'segmentation':
+                raise RuntimeError(f'Checkpoint is a {loaded.task} model, not segmentation')
+            _models['seg'] = loaded
+        return _models['seg']
+
+
+def _depth_model():
+    with _models_lock:
+        if 'depth' not in _models:
+            _require_inference_packages()
+            from scripts.depth_anything_remover import DepthAnythingPredictor
+            if not DEPTH_MODEL_PATH.is_dir():
+                raise FileNotFoundError(f'Depth model folder missing: {DEPTH_MODEL_PATH}')
+            _models['depth'] = DepthAnythingPredictor(model_id=str(DEPTH_MODEL_PATH))
+        return _models['depth']
+
+
+# ── Stages ─────────────────────────────────────────────────────────────────────
+
+def _crop_row(height: int, crop_pct: float) -> int:
+    """First excluded row of the bottom ROI crop (== height when nothing is cropped)."""
+    if crop_pct <= 0:
+        return height
+    return max(1, int(height * (1.0 - crop_pct / 100.0)))
+
+
+def _stage_depth(image_rgb: np.ndarray, crop_y: int, config: PipelineConfig) -> DepthOutput:
+    import cv2
+    h, w = image_rgb.shape[:2]
+    top = image_rgb[:crop_y]
+    depth_top = _depth_model().predict(cv2.cvtColor(top, cv2.COLOR_RGB2BGR))   # uint8 0..255
+    if config.depth_threshold_auto:
+        t, _ = cv2.threshold(depth_top, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+        threshold = int(t)
+    else:
+        threshold = int(config.depth_threshold_manual)
+    depth_map = np.zeros((h, w), dtype=np.uint8)
+    depth_map[:crop_y] = depth_top
+    mask = np.zeros((h, w), dtype=np.uint8)
+    mask[:crop_y] = (depth_top > threshold)          # nearer = brighter: keep the top layer
+    return DepthOutput(depth_map=depth_map, depth_mask=mask, threshold_value=threshold)
+
+
+def _stage_segmentation(working_rgb: np.ndarray, crop_y: int):
+    """Returns (SegmentationOutput, contours) with contours in full-image pixel coords."""
+    import cv2
+    from ml.infer_images import predict_segmentation
+    from ml.sam_polygon_diameters import extract_contours
+
+    h, w = working_rgb.shape[:2]
+    pred = predict_segmentation(
+        working_rgb[:crop_y], _seg_model(),
+        threshold=SEG_THRESHOLD, min_area=0.0,
+        tile_size=TILE_SIZE, tile_overlap=TILE_OVERLAP,
+    )
+    contours = extract_contours(pred['binary_mask'].astype(np.uint8), MIN_AREA_PX)
+
+    instance = np.zeros((h, w), dtype=np.int32)
+    for idx, contour in enumerate(contours, start=1):
+        cv2.drawContours(instance, [np.round(contour).astype(np.int32).reshape(-1, 1, 2)],
+                         -1, idx, thickness=-1)
+    prob = np.zeros((h, w), dtype=np.float32)
+    prob[:crop_y] = pred['prob_map']
+    return SegmentationOutput(instance_mask=instance, fiber_count=len(contours), prob_map=prob), contours
+
+
+def _stage_diameters(contours: list, scale_um_per_px: float) -> DiameterOutput:
+    from ml.sam_polygon_diameters import compute_metrics
+    if not contours:
+        raise ValueError('No fiber regions found to measure')
+    fibers = []
+    for idx, contour in enumerate(contours, start=1):
+        m = compute_metrics(contour, 'mic')
+        fibers.append(FiberMeasurement(
+            fiber_id=idx,
+            diameter_um=m['mic_diameter_px'] * scale_um_per_px,
+            min_feret_um=m['min_feret_diameter_px'] * scale_um_per_px,
+            area_um2=m['area_px2'] * scale_um_per_px ** 2,
+            centroid_x_px=m['centroid_x'],
+            centroid_y_px=m['centroid_y'],
+        ))
+    d = np.array([f.diameter_um for f in fibers], dtype=np.float64)
+    return DiameterOutput(
+        fibers=fibers,
+        mean_diameter=float(d.mean()),
+        std_diameter=float(d.std(ddof=1)) if len(d) > 1 else 0.0,
+        median_diameter=float(np.median(d)),
+    )
+
+
+def _timed(fn: Callable[[], T]) -> StageResult[T]:
+    t0 = time.perf_counter()
+    try:
+        data = fn()
+    except Exception as exc:                          # stage failure is data, not a crash
+        return StageResult(success=False, error=f'{type(exc).__name__}: {exc}',
+                           duration_sec=time.perf_counter() - t0)
+    return StageResult(success=True, data=data, duration_sec=time.perf_counter() - t0)
+
+
+def _blocked(stage: str) -> StageResult:
+    return StageResult(success=False, error=f'not run, {stage} failed')
+
+
+# ── Entry point ────────────────────────────────────────────────────────────────
+
 def run_pipeline(
     image_path: str,
     scale_um_per_px: float,
     config: PipelineConfig,
     on_stage_complete: Callable[[str, StageResult], None] | None = None,
 ) -> PipelineResult:
-    dummy_depth = StageResult(success=True, data=DepthOutput(
-        depth_map=np.zeros((100, 100), dtype=np.uint8),
-        depth_mask=np.zeros((100, 100), dtype=np.uint8),
-        threshold_value=142,
-    ), duration_sec=0.1)
-    if on_stage_complete:
-        on_stage_complete('depth', dummy_depth)
+    def report(name: str, res: StageResult) -> StageResult:
+        if on_stage_complete:
+            on_stage_complete(name, res)
+        return res
 
-    dummy_seg = StageResult(success=True, data=SegmentationOutput(
-        instance_mask=np.zeros((100, 100), dtype=np.int32),
-        fiber_count=47,
-    ), duration_sec=0.1)
-    if on_stage_complete:
-        on_stage_complete('segmentation', dummy_seg)
+    if not scale_um_per_px or scale_um_per_px <= 0:
+        raise ValueError('Scale (µm/px) must be calibrated before running')
+    _require_inference_packages()
+    from ml.sam_infer_diameters import load_image_rgb
 
-    dummy_fibers = [
-        FiberMeasurement(i + 1, 1.2 + i * 0.02, 45.0 + i * 1.5, 5.0)
-        for i in range(47)
-    ]
-    dummy_diameters = StageResult(success=True, data=DiameterOutput(
-        fibers=dummy_fibers,
-        mean_diameter=1.24,
-        std_diameter=0.31,
-        median_diameter=1.20,
-    ), duration_sec=0.1)
-    if on_stage_complete:
-        on_stage_complete('diameters', dummy_diameters)
+    image_rgb = load_image_rgb(image_path)              # uint8 RGB, 16-bit TIFF rescaled
+    crop_y = _crop_row(image_rgb.shape[0], config.roi_crop_bottom_pct)
 
-    return PipelineResult(
-        depth=dummy_depth,
-        segmentation=dummy_seg,
-        diameters=dummy_diameters,
-    )
+    # 1. depth
+    if config.use_depth:
+        depth = report('depth', _timed(lambda: _stage_depth(image_rgb, crop_y, config)))
+    else:
+        depth = report('depth', StageResult(success=True, skipped=True))
+    if not depth.success:
+        return PipelineResult(depth, report('segmentation', _blocked('depth')),
+                              report('diameters', _blocked('depth')))
+    working = image_rgb * depth.data.depth_mask[..., None] if depth.data is not None else image_rgb
+
+    # 2. segmentation
+    seg_box: dict = {}
+
+    def seg() -> SegmentationOutput:
+        out, seg_box['contours'] = _stage_segmentation(working, crop_y)
+        return out
+
+    segmentation = report('segmentation', _timed(seg))
+    if not segmentation.success:
+        return PipelineResult(depth, segmentation, report('diameters', _blocked('segmentation')))
+
+    # 3. diameters
+    diameters = report('diameters', _timed(lambda: _stage_diameters(seg_box['contours'], scale_um_per_px)))
+    return PipelineResult(depth, segmentation, diameters)

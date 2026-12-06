@@ -20,7 +20,7 @@ FIELDS = (
     'scale_mode', 'scale_um_per_px', 'scale_known_length', 'scale_pixel_distance',
     'roi_crop_bottom_pct', 'roi_preview_active',
     'advanced_mode', 'step_through', 'batch_mode',
-    'depth_threshold_auto', 'depth_threshold_manual',
+    'depth_threshold_auto', 'depth_threshold_manual', 'use_depth',
 )
 
 
