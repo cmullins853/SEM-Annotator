@@ -10,8 +10,12 @@ Measure fiber diameters in SEM images. Two halves share this repo:
 They meet at one function, `fibersight/pipeline.py::run_pipeline`, which is currently
 a **stub** returning dummy data.
 
-**[docs/SPEC.md](docs/SPEC.md) is the spec**: architecture, the rules new UI code must
-follow, feature status, the pipeline contract, roadmap and open questions.
+Docs:
+
+- **[docs/SPEC.md](docs/SPEC.md)**: what the app is and does today (the MVP), architecture,
+  the rules new UI code must follow, and the pipeline contract.
+- **[docs/TODO.md](docs/TODO.md)**: planned and unfinished work, and the open decisions.
+- **[docs/BUGS.md](docs/BUGS.md)**: defects found in testing.
 
 ## Layout
 
@@ -37,7 +41,7 @@ ml/                     research code (Connor), run from the repo root
   batch-run.sh          Compute Canada SLURM job
 scripts/                legacy desktop tools, to be retired (see scripts/README.md)
 weights/                model weights, git-ignored (see weights/README.md)
-docs/                   SPEC.md (current); archive/ (v0.2 GUI spec, Synplex resilience spec)
+docs/                   SPEC.md, TODO.md, BUGS.md; archive/ (v0.2 GUI spec, Synplex resilience spec)
 tests/                  python -m tests.test_session ; python -m tests.test_preview
 ```
 
