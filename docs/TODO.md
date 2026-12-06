@@ -39,12 +39,18 @@ against a trained checkpoint. Do this before wiring the GUI to it.
 - [ ] **T-01** Train (or take an existing) small SAM-SHF checkpoint on real tiles, then run
   `ml.infer_images` and `ml.sam_infer_diameters` on real SEM images. Check the masks by eye
   and the diameters against a few hand measurements.
-- [ ] **T-02** Fix the ML bugs in BUGS.md (B-10 onward), starting with the BLOCKERs.
+- [ ] **T-02** Fix the ML bugs in BUGS.md (B-10 onward), Blockers first. Before training the
+  checkpoint that will ship, fix at least the loss (B-20), split leakage (B-21), edge-tile
+  stretching (B-22) and the train/inference preprocessing mismatch (B-24); a model trained
+  with them would have to be retrained.
+- [ ] **T-05** Fix the measurement bugs the GUI will inherit (B-60..B-66): filled holes,
+  min-Feret instances, quantization bias, full-image squashing, tiling, `fixed_length`.
 - [ ] **T-03** Add an automated ML smoke test under `tests/`: build each model with random
   weights on CPU, save a checkpoint in the training format, run inference on a synthetic
   image, check output shapes. Catches train/infer format drift without a GPU.
 - [ ] **T-04** Fill in `pyproject.toml` with the packages the ML code imports but the extras
-  don't install (BUGS.md B-20).
+  don't install (BUGS.md B-10, B-11), and vendor or document the
+  Swin-Transformer dependency (B-12).
 
 ---
 

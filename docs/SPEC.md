@@ -210,8 +210,11 @@ The batch rules (REQ-70–81) are in TODO.md Phase E.
 ## 5. The ML toolkit (`ml/`)
 
 Research code, run from the command line from the repo root. **None of it is wired into
-the GUI yet**, and as of 2026-12-06 none of the Dec 2026 model, SHF and inference rewrite
-has been run against a real trained checkpoint (see BUGS.md, T-01).
+the GUI yet.** No checkpoint trained on real SEM data has been run through the Dec 2026
+model, SHF and inference rewrite (TODO T-01). A 2026-12-06 check with CPU-trained checkpoints
+on synthetic images showed that all six backbones train, save, load and run inference, and
+that inference reproduces the training pipeline. It also found blocking and
+silently-wrong bugs in packaging, training and measurement (BUGS.md B-10..B-69).
 
 | Area | What exists |
 |---|---|
@@ -258,9 +261,10 @@ each with `success`, `data`, `error`, `duration_sec`.
 **What the ML code does for one image** (`ml/sam_infer_diameters.py`):
 1. *(optional)* Depth Anything V2 → depth map → fixed threshold → masked image; the bottom
    `label_pct`% is excluded.
-2. Resize to the model's target size, compute the SHF saliency map, patchify, run the
-   segmentation model → probability map → resize back to the original size.
-3. Threshold (0.5) → binary mask → contours ≥ `min_area` → polygons.
+2. Resize the whole image to target_size² (aspect ratio not kept), compute the SHF saliency
+   map, build the quadtree, extract patches, run the segmentation model → probability map →
+   resize back to the original size.
+3. Threshold (0.5) → binary mask → outer contours ≥ `min_area` (16 px) → polygons.
 4. Per polygon: area, perimeter, centroid, MIC diameter, min-Feret diameter, plus the
    geometry to draw them.
 

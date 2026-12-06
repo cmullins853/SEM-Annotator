@@ -33,7 +33,7 @@ fibersight/             the GUI app
 ml/                     research code (Connor), run from the repo root
   model/                Texture-SHF (shf_exp) backbones: SAM, ViT, Swin/SwinV2, DINOv3, RF-DETR
   shf/                  Texture-SHF Morton-ordered QuadTree + GPU roi_align patchify
-  train/                train_comparison.py (train_shf.py), train_classification.py, energy_monitor.py
+  train/                train_comparison.py, train_classification.py, energy_monitor.py
   infer_images.py           unified image inference CLI & API (segmentation & classification)
   sam_infer_diameters.py    image → mask → polygons → diameters (CLI)
   sam_polygon_diameters.py  mask/polygon → diameters (CLI, library for the above)
@@ -63,7 +63,7 @@ is offered back on startup. Read [docs/SPEC.md §3](docs/SPEC.md) before adding 
 ## ML tools (command line)
 
 ```bash
-uv sync --extra train            # or --extra inference for the inference CLIs only
+uv sync --extra train            # needed for the inference CLIs too (docs/BUGS.md B-11)
 ```
 
 All commands run from the repo root.
@@ -84,8 +84,8 @@ python -m ml.sam_infer_diameters --input path/to/images --weights weights/fiber_
 python -m ml.sam_infer_diameters --input path/to/masks --input_mode mask --output_dir sam_results --methods all
 ```
 
-Add `--depth_preprocess` for Depth Anything background removal and `--tile_size 1024`
-for large images. Outputs include `diameter_instances.csv`,
+Add `--depth_preprocess` for Depth Anything background removal (downloads the model from
+Hugging Face). `--tile_size` exists but is broken in this tool (docs/BUGS.md B-65). Outputs include `diameter_instances.csv`,
 `diameter_stats_per_polygon.csv` and `diameter_stats_per_image.csv`.
 
 **Diameters from existing masks / polygon JSON**: maximum inscribed circle (`mic`)
@@ -109,6 +109,8 @@ python ml/train/train_comparison.py --model sam --method bth --image-dir data/im
 python ml/train/train_classification.py --model vit --method bth --data-dir data/cls_images --label-mode folder --coverage 0.30 --extract-on gpu --mixed-precision auto
 ```
 
-Both `train_comparison.py` (also invocable via `ml/train/train_shf.py`) and `train_classification.py` support
+Both `train_comparison.py` and `train_classification.py` support
 `--model {sam,vit,swin,swinv2,dinov3,rfdetr}`, `--method {base,canny,bth,wavelet,localvar,psd,intensity,uniform}`,
 `--backbone-scale {light,small,base}`, `--val-split`, `--test-split`, `--patience`, `--resume`, and multi-GPU (`train_comparison.py` via `accelerate launch`). See `ml/batch-run.sh` for the cluster job.
+`wavelet` needs `pip install pywavelets` and `swin`/`swinv2` need an external Swin-Transformer checkout
+(docs/BUGS.md B-10, B-12). None of this has been validated with a real checkpoint yet (docs/TODO.md T-01).
