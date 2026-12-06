@@ -9,23 +9,22 @@ def build_roi_crop() -> None:
     overlay at most every 0.5 s, so dragging the slider can't flood the socket (REQ-44).
     """
 
-    with ui.expansion('ROI / Crop', icon='crop', value=False).classes(
+    with ui.expansion('ROI crop', icon='crop', value=False).classes(
             'w-full fs-sidebar-card').props('dark') \
             .bind_visibility_from(STATE, 'advanced_mode'):
 
-        with ui.column().classes('w-full gap-3 pt-1'):
+        with ui.column().classes('w-full gap-2'):
 
             ui.label(
-                'Exclude bottom N% of image from analysis.\n'
-                'Useful for SEM metadata bars.'
-            ).classes('text-xs fs-text-muted')
+                'Exclude the bottom of the image from analysis, such as the SEM metadata bar'
+            ).classes('text-xs fs-text-secondary')
 
             # ── Bottom crop slider ────────────────────────────────────────────
             with ui.row().classes('items-center gap-2 w-full'):
-                ui.label('Crop:').classes('text-xs fs-text-muted w-8')
+                ui.label('Bottom').classes('text-xs fs-text-secondary w-12')
                 ui.slider(min=0, max=50, step=1).props('color=primary label').classes('flex-1') \
                     .bind_value(STATE, 'roi_crop_bottom_pct')
-                ui.label().classes('text-xs fs-text-primary-dim w-8 text-right') \
+                ui.label().classes('text-xs fs-mono fs-text-normal w-10 text-right') \
                     .bind_text_from(STATE, 'roi_crop_bottom_pct', backward=lambda v: f'{v:.0f}%')
 
             # ── Preview toggle ────────────────────────────────────────────────

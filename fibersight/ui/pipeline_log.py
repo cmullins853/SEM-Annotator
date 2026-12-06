@@ -6,12 +6,12 @@ from fibersight.state import STATE
 def build_pipeline_log() -> Callable[[], None]:
     """Collapsible pipeline output log panel. Returns its reconcile step."""
 
-    with ui.expansion('Pipeline Output', icon='terminal', value=False).classes(
-            'w-full fs-sidebar-card').props('dense dark'):
+    with ui.expansion('Pipeline output', icon='terminal', value=False).classes(
+            'w-full fs-card fs-sidebar-card').props('dense dark'):
 
-        with ui.column().classes('w-full gap-1 pt-1'):
+        with ui.column().classes('w-full gap-2'):
             ui.linear_progress(value=0, show_value=False).props('color=primary').classes(
-                'w-full').style('height: 4px') \
+                'w-full rounded').style('height: 4px') \
                 .bind_value_from(STATE, 'progress') \
                 .bind_visibility_from(STATE, 'status', backward=lambda s: s == 'running')
             log = ui.log(max_lines=500).classes('w-full h-48 text-xs')
