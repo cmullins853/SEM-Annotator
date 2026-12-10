@@ -19,7 +19,9 @@ huggingface-cli download depth-anything/Depth-Anything-V2-Small-hf \
 
 ## Fiber Segmentation: `weights/fiber_segmentation/`
 
-The trained SAM-SHF checkpoint (`best_model_sam.pth` from `ml/train/train_comparison.py`).
-`ml/sam_infer_diameters.py::infer_params_from_weights` reads the patchify method and
-coverage from the path when the checkpoint doesn't store them, so keep the run folder
+A trained SHF segmentation checkpoint (`best_model_<model>.pth` from
+`ml/train/train_comparison.py`). The GUI loads the first `best_model*.pth` it finds under
+this folder (`ml.infer_images.load_shf_checkpoint`), which reads the model, SHF method and
+coverage from the checkpoint. Which model ships is open (docs/TODO.md D-11). Older
+checkpoints without those fields fall back to parsing the path, so keep the run folder
 name intact, e.g. `weights/fiber_segmentation/canny_cov0.3_s42/best_model_sam.pth`.

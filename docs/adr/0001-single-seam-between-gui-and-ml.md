@@ -4,5 +4,5 @@ FiberSight (`fibersight/`) and the ML research code (`ml/`) are owned by differe
 
 ## Consequences
 
-- The GUI's result types (`PipelineResult`, `StageResult`, …) are owned by the seam, not by `ml/`. Where they disagree with what the ML code produces, the seam adapts; see TODO.md T-10 and D-01..D-06.
+- The GUI's result types (`PipelineResult`, `StageResult`, …) are owned by the seam, not by `ml/`. `run_pipeline` maps the ML output into them (docs/SPEC.md §6), so the GUI doesn't change when the ML internals do.
 - `run_pipeline` runs in a worker thread and must not import `nicegui` or touch the UI.

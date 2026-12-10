@@ -6,26 +6,23 @@ keeps its ID when it moves into SPEC.md as done.
 
 **MVP** marks what the single-image MVP needs (SPEC §1). Everything else comes after it.
 
-Updated 2026-12-06.
+Updated 2026-12-10.
 
 ---
 
-## Decisions needed (before Phase B)
+## Open decisions
 
-The answers become F-requirements in SPEC.md.
+The answers become F-requirements in SPEC.md. D-01, D-03, D-06 and D-07 were answered on
+2026-12-05 and are recorded in SPEC.md §4.5 and §6.
 
 | ID | Question | Notes |
 |---|---|---|
-| D-01 | **Which diameter goes on the summary cards?** MIC (the ML CLI default), min-Feret, or both? | Proposal: MIC on the cards, both in the table and CSV |
-| D-02 | **"Fiber count" vs polygon count.** Segmentation is semantic, so crossing fibers merge into one polygon. Call it "fiber count", relabel it "regions", or does the model need instance output? | |
-| D-03 | **Depth threshold "Auto".** Implement Otsu on the depth map, or drop "Auto" and default the slider to the ML default (80)? Should depth preprocessing be optional, as it is in the CLI? | F-40 |
+| D-02 | **"Fiber count" vs polygon count.** Segmentation is semantic, so crossing fibers merge into one polygon. Call it "fiber count", relabel it "regions", or does the model need instance output? | Connor. Today the card reads "Regions measured" (GLOSSARY: Region) |
 | D-04 | **Bottom-crop default.** GUI 0% vs ML 12%? | On both Zeiss test images the bar is the bottom 10.2%. Bar heights vary by instrument (the JPG sample has none), so auto-detecting the bar may beat any default. F-31 |
-| D-05 | **Orientation and length.** v0.2 promised per-fiber orientation and length; the ML code computes neither. Future metric (needs skeletonization), or drop from the result type? | |
-| D-06 | **Large images.** The single pass resizes to the target size (non-square images are stretched). The tiled path measures per tile, so fibers are cut at tile edges. Which path does the GUI use, and above what size? | |
-| D-07 | **Inference in the base install?** Should `inference` move into the base dependencies once Phase B lands, so `uv sync` is enough? | |
+| D-05 | **Orientation and length.** The v0.2 GUI spec promised per-fiber orientation and length; the ML code computes neither. Future metric (needs skeletonization), or drop for good? | Interim (2026-12-05): dropped from `FiberMeasurement`; confirm |
 | D-08 | **GPU on Windows.** The locked torch is CPU-only on Windows. Fast enough, or add a CUDA (or Intel XPU) torch index? | |
 | D-09 | **Weights distribution.** Release download, Hugging Face, Git LFS? How big is the checkpoint? | |
-| D-10 | **Paper scope.** Is the GUI a companion tool (appendix) or a core contribution? | Open since v0.2 |
+| D-10 | **Paper scope.** Is the GUI a companion tool (appendix) or a core contribution? | Open since the v0.2 GUI spec |
 | D-11 | **Which model and SHF method ship in the GUI?** `ml/` now trains six backbones × eight methods, for segmentation and classification. The GUI needs one segmentation checkpoint, and `weights/README.md` assumes SAM | New with the Dec 2026 ML rewrite |
 | D-12 | **Does the GUI use classification at all?** `ml/infer_images.py` added image classification. Is there a GUI feature for it (e.g. flag images without fibers), or is it research-only? | New with the Dec 2026 ML rewrite |
 
@@ -39,7 +36,7 @@ against a trained checkpoint. Do this before wiring the GUI to it.
 - [ ] **T-01** Train (or take an existing) small SAM-SHF checkpoint on real tiles, then run
   `ml.infer_images` and `ml.sam_infer_diameters` on real SEM images. Check the masks by eye
   and the diameters against a few hand measurements.
-- [ ] **T-02** Fix the ML bugs in BUGS.md (B-10 onward), Blockers first. Before training the
+- [ ] **T-02** Fix the ML bugs in BUGS.md (B-12 onward), Blockers first. Before training the
   checkpoint that will ship, fix at least the loss (B-20), split leakage (B-21), edge-tile
   stretching (B-22) and the train/inference preprocessing mismatch (B-24); a model trained
   with them would have to be retrained.
@@ -48,44 +45,39 @@ against a trained checkpoint. Do this before wiring the GUI to it.
 - [ ] **T-03** Add an automated ML smoke test under `tests/`: build each model with random
   weights on CPU, save a checkpoint in the training format, run inference on a synthetic
   image, check output shapes. Catches train/infer format drift without a GPU.
-- [ ] **T-04** Fill in `pyproject.toml` with the packages the ML code imports but the extras
-  don't install (BUGS.md B-10, B-11), and vendor or document the
-  Swin-Transformer dependency (B-12).
+- [ ] **T-04** Vendor or document the Swin-Transformer dependency (BUGS.md B-12).
 
 ---
 
-## Phase B: Wire the model into the GUI (MVP)
+## Phase B: Finish wiring the model into the GUI
 
-- [ ] **T-10** Update the result types in `pipeline.py` to match the ML output (SPEC §6 table),
-  following D-01, D-02, D-05.
-- [ ] **T-11** In `ml/sam_infer_diameters.py`, split the per-image function into a pure function
-  (RGB array + params → probability map + polygon rows). Keep the CLI as a thin wrapper that
-  writes files.
-- [ ] **T-12** Replace the stub `run_pipeline` with a call to that function. Map rows into the
-  GUI types; report each stage through `on_stage_complete`.
-- [ ] **T-13** (F-71) Load models lazily on the first run, cache them in the worker, and log
-  "loading model" (REQ-71).
+`run_pipeline` runs the real models since 2026-12-05 (SPEC §6). What's left:
+
+- [ ] **T-13** (F-71) Log "loading model" on the first run, which can take a while (REQ-71).
+  Lazy loading and caching are done.
 - [ ] **T-14** (F-72) Re-check weights without a restart.
-- [ ] **T-15** Fold duplicated helpers into one place: model wrappers and
-  `reconstruct_batch_preds` (inference and training), `get_scaling_params`/`scale_to_u8`
-  (inference and tiling). Move `DepthAnythingPredictor` from `scripts/` into `ml/`.
-- [ ] **T-16** (F-31) Make the pipeline honor the bottom crop; set the default per D-04.
-- [ ] **T-17** (F-40) Make the pipeline honor the depth threshold; implement or remove "Auto" per D-03.
-- [ ] **T-18** (F-41) Diameter method setting: MIC / min-Feret / both, per D-01.
-- [ ] **T-19** (F-42) Probability threshold (ML default 0.5) and minimum polygon area
+- [ ] **T-15** Fold duplicated helpers into one place: `GDTModelWrapper`,
+  `reconstruct_batch_preds` and `_autocast_ctx` (inference and training),
+  `get_scaling_params`/`scale_to_u8` (inference and tiling). Move `DepthAnythingPredictor`
+  from `scripts/` into `ml/`. Stop the inference modules importing `ml.train.*`, so
+  matplotlib and torchvision can leave the base install.
+- [ ] **T-16** (F-31) Set the ROI crop default per D-04 (the pipeline already honors it).
+- [ ] **T-18** (F-41) Diameter method setting, if users need it: the cards show MIC and
+  min-Feret is computed per region but not shown.
+- [ ] **T-19** (F-42) Probability threshold (default 0.5) and minimum region area
   (16 px²), if users need them.
-- [ ] **T-20** Decide D-07..D-09 and update the install instructions and `weights/README.md`
-  (which today describes only the SAM checkpoint layout).
+- [ ] **T-20** Decide D-08, D-09 and D-11, then update the install instructions and
+  `weights/README.md` (which today describes only the SAM checkpoint layout).
 
 ## Phase C: Results and exports (MVP)
 
 - [ ] **T-30** (F-64) Diameter histogram: Plotly, built from the measurement table, never from
   pixels (REQ-40). Update in place and keep zoom (REQ-42/43). Keep the active results tab
   across rebuilds (REQ-16).
-- [ ] **T-31** (F-65) Advanced results panels: per-polygon table and an annotated overlay
+- [ ] **T-31** (F-65) Advanced results panels: per-region table and an annotated overlay
   (MIC circles / Feret lines, like `ml/sam_polygon_diameters.py::draw_measurements`) as an
   `annotations` SVG layer on the Image tab.
-- [ ] **T-32** (F-66) Wire the export buttons: per-polygon CSV, annotated PNG, stats JSON, ZIP of all.
+- [ ] **T-32** (F-66) Wire the export buttons: per-region CSV (MIC and min-Feret), annotated PNG, stats JSON, ZIP of all.
 - [ ] **T-33** Write each run's outputs to the output folder (masks, polygons, CSV, overlay).
   Decide whether Run requires an output folder; today it doesn't ask for one.
 - [ ] **T-34** (F-80) On image switch, if results exist in the output folder, show "already
@@ -97,7 +89,7 @@ against a trained checkpoint. Do this before wiring the GUI to it.
 
 - [ ] **T-40** (F-62) Depth map tab: original | depth map side by side, mask overlay toggle,
   live threshold preview (debounced). Build lazily (REQ-41).
-- [ ] **T-41** (F-63) Segmentation tab: mask overlay on the image, polygon count badge,
+- [ ] **T-41** (F-63) Segmentation tab: mask overlay on the image, region count badge,
   "mask only" toggle. Build lazily.
 - [ ] **T-42** (F-53) Step-through mode: pause after each stage with "Next stage ▶". The
   switch exists but does nothing; hide it until this lands.
@@ -148,7 +140,7 @@ The Scope toggle ("Whole folder") exists but does nothing; hide it until this la
 
 ## Testing
 
-- [ ] **T-90** Remaining browser checks, once the real pipeline exists (numbered as in the old checklist):
+- [ ] **T-90** Remaining browser checks, once real weights exist (numbered as in the old checklist):
   - 2b. Run is disabled on both tabs *while* a run is in progress.
   - 8. Refresh during a real (multi-second) run: progress continues live, results land.
   - 9. Background the tab > 60 s mid-run, return: same page.

@@ -29,7 +29,7 @@ Every entry is **open** unless marked otherwise. When you fix one, delete it (th
 
 ### B-01 · Wrong · Reproduced: manual µm/px entry can't be confirmed
 `ui/sidebar/scale_calibration.py`. The **Confirm** button only appears after a line is
-drawn. Typing a value in the Scale field when idle does nothing, so SPEC F-21's "manual µm/px
+drawn. Typing a value in the Scale field when idle does nothing, so "manual µm/px
 entry" doesn't work, and a typed value looks applied but isn't.
 *Expected:* Confirm is available whenever the Scale field holds a valid value.
 
@@ -46,12 +46,12 @@ Nothing is saved for that image.
 
 ### B-04 · Wrong · Reproduced: Results show the previous image's numbers
 `state.py::select_image`. After running image A and selecting image B, the Results tab still
-shows A's stats, with nothing saying which image they belong to. Harmless with the stub;
-misleading with real results. See TODO T-35.
+shows A's stats, with nothing saying which image they belong to. Misleading now that
+the pipeline produces real results. See TODO T-35.
 
 ### B-05 · Minor · Reproduced: placeholder controls look live
-Scope ("Whole folder"), Step-through, the Depth threshold (the pipeline ignores it) and the
-three export buttons respond to clicks but do nothing. Hide or disable them until they're wired
+Scope ("Whole folder"), Step-through and the three export buttons respond to clicks but do
+nothing. Hide or disable them until they're wired
 (TODO T-32, T-42, T-50).
 
 ---
@@ -60,8 +60,6 @@ three export buttons respond to clicks but do nothing. Hide or disable them unti
 
 | ID | Sev | Ev | Bug | Where |
 |---|---|---|---|---|
-| B-10 | Blocker | Reproduced | **PyWavelets isn't in any extra.** `--method wavelet` fails in training and inference; `--full-run` / `--methods all` include it. The error message tells you `uv sync --extra inference` installs it, which is false (`batch-run.sh` installs it by hand) | `ml/shf/shf.py:393`, `pyproject.toml` |
-| B-11 | Blocker | Reproduced | **`uv sync --extra inference` can't run the inference CLIs.** Both import `ml.train.*`, which imports matplotlib at top level; matplotlib is only in `train` | `ml/train/train_comparison.py:41`, `train_classification.py:40` |
 | B-12 | Blocker | Reproduced | **swin/swinv2 need an external Microsoft Swin-Transformer checkout** that isn't vendored or a dependency: "Swin-Transformer repo not found" | `train_comparison.py:94-118`, `ml/model/swin.py:182` |
 | B-13 | Blocker | Reproduced | **`tile_generator.py` imports tkinter at top level**, even with `--no-gui`; crashes on Pythons without Tk (this venv; possibly Compute Canada) | `ml/tile_generator.py:6` |
 | B-14 | Blocker | Reproduced | **`batch-run.sh` has a syntax error**: unquoted `(…)` in an `echo`. The job runs prep and tiling, then dies before training (`bash -n` fails) | `ml/batch-run.sh:40` |
@@ -114,7 +112,7 @@ three export buttons respond to clicks but do nothing. Hide or disable them unti
 
 ## Inference and measurement (`ml/infer_images.py`, `ml/sam_infer_diameters.py`, `ml/sam_polygon_diameters.py`)
 
-These matter most for the MVP: the GUI will call this code (TODO T-11/T-12).
+These matter most for the MVP: the GUI calls `infer_images.predict_segmentation` and the `sam_polygon_diameters` contour and metric functions through `run_pipeline` (SPEC §6), so B-60, B-61, B-63, B-64 and B-68 reach it. B-62 (the GUI uses the true minimum Feret) and B-65..B-67, B-69 affect only the CLIs.
 
 | ID | Sev | Ev | Bug | Where |
 |---|---|---|---|---|
@@ -122,20 +120,9 @@ These matter most for the MVP: the GUI will call this code (TODO T-11/T-12).
 | B-61 | Wrong | Reproduced | **A connected fiber network is one polygon with one diameter.** Two crossing 10 px fibers: MIC 14 (the junction), min-Feret 256. min-Feret is meaningless except for short, straight, isolated fibers. Ties to decision D-02 | `sam_polygon_diameters.py:303-337` |
 | B-62 | Wrong | Reproduced | **min-Feret "instances" include the fiber's length.** All hull-edge orientations are sampled, so a straight fiber gives [width, length]; a 10 px stripe's per-polygon min-Feret mean is 184 px. Corrupts the per-polygon and per-image stats CSVs and the overlay label | `sam_polygon_diameters.py:253-288` |
 | B-63 | Wrong | Reproduced | **~1 px quantization bias:** min-Feret (hull of pixel centres) reads w−1; MIC reads w (even) or w+1 (odd). A 5 px fiber reads 4 / 6 (±20%) | `sam_polygon_diameters.py:178-226` |
-| B-64 | Wrong | Reproduced | **The default path squashes the whole image to target_size²**, ignoring aspect ratio and native scale, while training used native-resolution 1024 tiles. 700×900 image: IoU 0.73 untiled vs 0.93 tiled. Ties to decision D-06 | `sam_infer_diameters.py:708`, `infer_images.py:599` |
+| B-64 | Wrong | Reproduced | **Untiled inference squashes the whole image to target_size²**, ignoring aspect ratio and native scale, while training used native-resolution 1024 tiles. 700×900 image: IoU 0.73 untiled vs 0.93 tiled. The GUI tiles above 1024 px (D-06), so it still hits this for images of 1024 px or less on both sides (after the ROI crop), and for tiles narrower than 1024 px in one direction, which are also resized to square | `sam_infer_diameters.py:708`, `infer_images.py:599` |
 | B-65 | Wrong | Reproduced | **`sam_infer_diameters --tile_size` is broken:** no overlap, no stitched mask, tile-local polygon coordinates reported against the full image, `polygon_id` restarting per tile (15 polygons merged into 2 stats rows), fibers cut at tile edges. (`infer_images --tile-size` does stitch with overlap) | `sam_infer_diameters.py:666-706` |
 | B-66 | Wrong | Reproduced | **`sam_infer_diameters` ignores the checkpoint's `fixed_length`** and recomputes it from coverage (training always stores coverage, so the branch never runs). A `--fixed-lengths 100` model ran at 76 (75 vs 94 polygons). Should crash swin, whose buffers depend on it | `sam_infer_diameters.py:892-905` |
-| B-67 | Risk | Reproduced | **Depth preprocessing needs internet.** `--depth_model` defaults to the HF hub id, not the local `weights/depth_anything_v2_small` in `weights/README.md`; offline it fails. `DepthAnythingPredictor` ignores `--device`. Training data wasn't depth-masked, so masking at inference is a distribution shift. Without it, the metadata bar is segmented and measured | `sam_infer_diameters.py:828`, `infer_images.py:818`, `scripts/depth_anything_remover.py:33` |
+| B-67 | Risk | Reproduced | **CLI depth preprocessing needs internet.** `--depth_model` defaults to the HF hub id, not the local `weights/depth_anything_v2_small` the GUI uses; offline it fails. `DepthAnythingPredictor` ignores `--device`. Training data wasn't depth-masked, so masking at inference (on by default in the GUI) is a distribution shift. Without it, and without `--depth_label_pct`, the metadata bar is segmented and measured | `sam_infer_diameters.py:828`, `infer_images.py:818`, `scripts/depth_anything_remover.py:33` |
 | B-68 | Minor | Code | Resize mismatch: training uses PIL BICUBIC (antialiased), inference `cv2.INTER_CUBIC` (not); ~0.3–0.5% of pixels flip, more at large downscales | `sam_infer_diameters.py`, `infer_images.py` |
 | B-69 | Minor | Mixed | `--depth_invert`/`--depth-invert` are `store_true` with default True (do nothing); overlay colours are BGR constants drawn on RGB (MIC shows blue, MinF red); `a.png` and `a.tif` outputs overwrite each other; `--classes` length isn't validated; method parsed from the path by substring (`/database/` → `base`, fallback only); `python ml/sam_infer_diameters.py` fails (use `-m`); legacy SAM loader untested | `infer_images.py`, `sam_infer_diameters.py`, `sam_polygon_diameters.py:16` |
-
----
-
-## Docs
-
-| ID | Sev | Ev | Bug | Where |
-|---|---|---|---|---|
-| B-90 | Minor | Reproduced | `weights/README.md` says the GUI uses the local Depth Anything folder, but the ML CLIs default to downloading from the hub (B-67). Fix when Phase B wires the pipeline to `DEPTH_MODEL_PATH` | `weights/README.md` |
-
-*Fixed in this review:* the README named a nonexistent `ml/train/train_shf.py` alias and said
-`--extra inference` runs the inference CLIs (B-11).

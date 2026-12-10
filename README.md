@@ -7,8 +7,9 @@ Measure fiber diameters in SEM images. Two halves share this repo:
 - **ML research code** (`ml/`): the SAM-SHF segmentation model, training, and the
   command-line inference/diameter tools.
 
-They meet at one function, `fibersight/pipeline.py::run_pipeline`, which is currently
-a **stub** returning dummy data.
+They meet at one function, `fibersight/pipeline.py::run_pipeline`: Depth Anything V2
+masking → SHF segmentation (`ml/infer_images.py`) → MIC / min-Feret diameters. It needs
+the weights in `weights/` (see weights/README.md); `uv sync` installs everything else.
 
 Docs:
 
@@ -43,15 +44,16 @@ ml/                     research code (Connor), run from the repo root
   batch-run.sh          Compute Canada SLURM job
 scripts/                legacy desktop tools, to be retired (see scripts/README.md)
 weights/                model weights, git-ignored (see weights/README.md)
-docs/                   SPEC.md, TODO.md, BUGS.md; archive/ (v0.2 GUI spec, Synplex resilience spec)
-tests/                  python -m tests.test_session ; python -m tests.test_preview
+docs/                   SPEC.md, TODO.md, BUGS.md, adr/, agents/; archive/ (Synplex resilience spec)
+tests/                  python -m tests.test_session ; tests.test_preview ; tests.test_pipeline
+GLOSSARY.md             project vocabulary
+AGENTS.md               instructions for coding agents (CLAUDE.md imports it)
 ```
 
 ## FiberSight (GUI)
 
 ```bash
-uv sync                          # GUI only (Python 3.13, NiceGUI 3.18)
-uv sync --extra inference        # + torch/timm/transformers to run the model
+uv sync                          # GUI + full pipeline (Python 3.13, NiceGUI 3.18, torch)
 uv sync --extra train            # + training and dataset-prep packages
 uv run python main.py            # http://127.0.0.1:8888
 uv run python main.py --debug    # skip the model-weights check
@@ -65,7 +67,8 @@ is offered back on startup. Read [docs/SPEC.md §3](docs/SPEC.md) before adding 
 ## ML tools (command line)
 
 ```bash
-uv sync --extra train            # needed for the inference CLIs too (docs/BUGS.md B-11)
+uv sync                          # enough for the inference CLIs
+uv sync --extra train            # training and dataset prep
 ```
 
 All commands run from the repo root.
@@ -114,5 +117,5 @@ python ml/train/train_classification.py --model vit --method bth --data-dir data
 Both `train_comparison.py` and `train_classification.py` support
 `--model {sam,vit,swin,swinv2,dinov3,rfdetr}`, `--method {base,canny,bth,wavelet,localvar,psd,intensity,uniform}`,
 `--backbone-scale {light,small,base}`, `--val-split`, `--test-split`, `--patience`, `--resume`, and multi-GPU (`train_comparison.py` via `accelerate launch`). See `ml/batch-run.sh` for the cluster job.
-`wavelet` needs `pip install pywavelets` and `swin`/`swinv2` need an external Swin-Transformer checkout
-(docs/BUGS.md B-10, B-12). None of this has been validated with a real checkpoint yet (docs/TODO.md T-01).
+`swin`/`swinv2` need an external Swin-Transformer checkout
+(docs/BUGS.md B-12). None of this has been validated with a real checkpoint yet (docs/TODO.md T-01).
