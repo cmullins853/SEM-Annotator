@@ -131,7 +131,7 @@ marked *pending* have nothing to apply to yet; the TODO item that will need them
 | REQ-42/43 | Update figures in place; keep zoom (`uirevision`) | *pending:* histogram (T-30) |
 | REQ-44 | No expensive work per slider tick | sliders bind to `STATE`; the overlay repaints in `sync`; viewer zoom runs in the browser |
 | REQ-45/46 | Derived caches in state, never persisted; cache-bust regenerated images | `result_images.py` keeps the current result's PNGs in memory; tab URLs carry `?gen=<generation>` |
-| REQ-47 | Re-read file lists on demand | re-entering a path rescans (Refresh button: T-61) |
+| REQ-47 | Re-read file lists on demand | opening the image dropdown rescans the folder (`STATE.rescan_images`) |
 | REQ-48 | No `format=` on physical-value number fields | scale card |
 | REQ-50–57 | Versioned, atomic, never-raising, validated session file; autosave on change | `session.py` |
 | REQ-58–61 | Resume is offered (never automatic), once per server start, consumed only by an explicit answer, restored through `STATE` | `layout.py::_offer_resume` |
@@ -153,8 +153,9 @@ The batch rules (REQ-70, REQ-72–81) are in TODO.md Phase E.
   `.tif .tiff .png .jpg .jpeg`, sorted by name.
 - **F-11** Output folder: typed or picked, kept in `STATE` and the session. Nothing is
   written there yet (T-33).
-- **F-12** Image dropdown plus Previous/Next. Selecting an image reads its size and, in
-  per-image mode, loads its saved scale.
+- **F-12** Image dropdown plus Previous/Next. Opening the dropdown rescans the folder, so
+  images added since show up; if the selected image was removed, the first one is selected.
+  Selecting an image reads its size and, in per-image mode, loads its saved scale.
 - **F-67 (status line)** "Preparing previews N / M" while the TIFF cache fills, hidden when done.
 
 ### 4.3 Scale calibration

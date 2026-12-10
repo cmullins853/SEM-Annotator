@@ -52,6 +52,9 @@ def build_data_directory() -> Callable[[], None]:
                     options=[],
                     on_change=lambda e: STATE.select_image(e.value) if e.value else None,
                 ).classes('flex-1 min-w-0').props('dense dark outlined')
+                # Rescan on open, so images added to the folder since show up (REQ-47).
+                # sync() repaints the open list from STATE.image_files.
+                image_select.on('popup-show', lambda: run.io_bound(STATE.rescan_images))
                 ui.button(icon='chevron_left', on_click=lambda: STATE.step_image(-1), color=None).props(
                     'flat dense').classes('fs-btn-icon').tooltip('Previous image')
                 ui.button(icon='chevron_right', on_click=lambda: STATE.step_image(+1), color=None).props(

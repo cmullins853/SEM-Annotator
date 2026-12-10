@@ -91,6 +91,18 @@ class AppState:
             self.scale_known_length = data.get('scale_known_length')
             self.scale_pixel_distance = data.get('scale_pixel_distance')
 
+    def rescan_images(self) -> None:
+        """Re-read the image folder, so images added or removed since it was opened show up
+        (REQ-47). Keeps the selection if the file still exists. Blocking: call via run.io_bound."""
+        files = scan_images(self.image_dir)
+        if files == self.image_files:
+            return
+        self.image_files = files
+        if self.selected_image not in files:
+            self.selected_image = ''
+            if files:
+                self.select_image(files[0])
+
     def step_image(self, delta: int) -> None:
         if self.selected_image in self.image_files:
             i = self.image_files.index(self.selected_image) + delta
