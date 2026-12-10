@@ -1,6 +1,6 @@
 """THE seam between the GUI and the ML code. Everything the GUI knows about models is here.
 
-`run_pipeline` runs three stages on one image (docs/SPEC.md §5):
+`run_pipeline` runs three stages on one image (docs/SPEC.md §6):
 
 1. depth         Depth Anything V2 -> depth map -> threshold (Otsu or manual) -> keep the
                  top layer. Optional (`config.use_depth`); the bottom ROI crop always applies.

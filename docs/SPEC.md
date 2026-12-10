@@ -278,12 +278,13 @@ run_pipeline(image_path: str, scale_um_per_px: float, config: PipelineConfig,
 |---|---|---|
 | (load) | `ml.sam_infer_diameters.load_image_rgb` (16-bit TIFFs rescaled to 8-bit). The ROI crop rows are excluded from every stage | — |
 | depth | `DepthAnythingPredictor` (`weights/depth_anything_v2_small`) → Otsu or manual threshold → keep pixels above it. With masking off: `StageResult(success=True, skipped=True)` | `DepthOutput`: depth map, mask, threshold applied |
-| segmentation | `ml.infer_images.load_shf_checkpoint` (the first `best_model*.pth` under `weights/fiber_segmentation/`, cached) → `predict_segmentation` (probability threshold 0.5; tiled at 1024 px with 128 px overlap above 1024 px, probabilities stitched) → outer contours ≥ 16 px² | `SegmentationOutput`: one label per region, region count, probability map |
+| segmentation | `ml.infer_images.load_shf_checkpoint` (cached; under `weights/fiber_segmentation/` it takes the alphabetically first `best_model_*.pth`, else `best_model.pth`, else any `*.pth` or `*.pt`, so keep one checkpoint there) → `predict_segmentation` (probability threshold 0.5; tiled at 1024 px with 128 px overlap above 1024 px, probabilities stitched) → outer contours ≥ 16 px² | `SegmentationOutput`: one label per region, region count, probability map |
 | diameters | `ml.sam_polygon_diameters.compute_metrics` per region, × `scale_um_per_px` | `FiberMeasurement` per region: MIC diameter, min-Feret diameter, area, centroid. Card stats use MIC |
 
 **Result types:** each `FiberMeasurement` describes a *region*, not a single fiber, because
 the segmentation is semantic and crossing fibers merge (GLOSSARY; D-02). The field names
-(`fiber_id`, `fiber_count`) predate that and still say "fiber". There is no orientation or
+(`fiber_id`, `fiber_count`, `instance_mask`) predate that and still say "fiber" or
+"instance"; `instance_mask` is a label image with one value per region. There is no orientation or
 length (D-05).
 
 **Rules for changing it:**

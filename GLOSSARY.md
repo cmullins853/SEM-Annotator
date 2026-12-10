@@ -61,7 +61,7 @@ One step of the pipeline, which either succeeds or fails as a unit.
 A per-pixel estimate of how far each point lies from the viewer, used to separate foreground fibers from the background.
 
 **Depth threshold**:
-The cut-off on the depth map below which pixels are treated as background.
+The cut-off on the depth map at or below which pixels are treated as background.
 
 **Segmentation mask**:
 A binary image marking which pixels are fiber and which are not; it does not tell individual fibers apart.
@@ -108,7 +108,7 @@ _Avoid_: Patchify, tiling
 The fraction of the image that SHF's patch budget covers.
 
 **Tile**:
-A fixed-size square cut from a large SEM image so it can be processed in pieces; distinct from an SHF patch.
+A fixed-size piece (1024 px, square unless the image is narrower than that in one direction) cut from a large SEM image so it can be processed in pieces; distinct from an SHF patch.
 
 ### Working with the app
 
