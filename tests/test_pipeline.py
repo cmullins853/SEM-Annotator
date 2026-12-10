@@ -104,6 +104,23 @@ def test_failure_blocks_later_stages():
     assert not result.fully_successful
 
 
+def test_checkpoint_search_refuses_ambiguity():
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / 'last.pth').touch()
+        assert pipeline._find_seg_checkpoint(root) == root / 'last.pth'
+        (root / 'run1').mkdir()
+        (root / 'run1' / 'best_model_vit.pth').touch()
+        assert pipeline._find_seg_checkpoint(root) == root / 'run1' / 'best_model_vit.pth'
+        (root / 'best_model_sam.pth').touch()
+        try:
+            pipeline._find_seg_checkpoint(root)
+        except RuntimeError as exc:
+            assert 'best_model_sam.pth' in str(exc) and 'keep only one' in str(exc)
+        else:
+            raise AssertionError('two best_model checkpoints should be refused')
+
+
 if __name__ == '__main__':
     for name, fn in list(globals().items()):
         if name.startswith('test_'):

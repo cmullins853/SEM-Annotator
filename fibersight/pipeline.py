@@ -121,14 +121,19 @@ def _require_inference_packages() -> None:
             f'Inference packages missing ({exc.name}). Run: uv sync') from exc
 
 
-def _find_seg_checkpoint() -> Path:
-    if SEG_MODEL_PATH.is_file():
-        return SEG_MODEL_PATH
+def _find_seg_checkpoint(root: Path = SEG_MODEL_PATH) -> Path:
+    """The one checkpoint under `root`, preferring best_model files. Several candidates at
+    the same preference level is an error: picking one silently could run the wrong model."""
+    if root.is_file():
+        return root
     for pattern in ('**/best_model_*.pth', '**/best_model.pth', '**/*.pth', '**/*.pt'):
-        found = sorted(SEG_MODEL_PATH.glob(pattern))
+        found = sorted(root.glob(pattern))
+        if len(found) > 1:
+            names = ', '.join(str(p.relative_to(root)) for p in found)
+            raise RuntimeError(f'Several segmentation checkpoints under {root} ({names}); keep only one')
         if found:
             return found[0]
-    raise FileNotFoundError(f'No segmentation checkpoint (*.pth) under {SEG_MODEL_PATH}')
+    raise FileNotFoundError(f'No segmentation checkpoint (*.pth) under {root}')
 
 
 def _seg_model():

@@ -278,7 +278,7 @@ run_pipeline(image_path: str, scale_um_per_px: float, config: PipelineConfig,
 |---|---|---|
 | (load) | `ml.sam_infer_diameters.load_image_rgb` (16-bit TIFFs rescaled to 8-bit). The ROI crop rows are excluded from every stage | — |
 | depth | `DepthAnythingPredictor` (`weights/depth_anything_v2_small`) → Otsu or manual threshold → keep pixels above it. With masking off: `StageResult(success=True, skipped=True)` | `DepthOutput`: depth map, mask, threshold applied |
-| segmentation | `ml.infer_images.load_shf_checkpoint` (cached; under `weights/fiber_segmentation/` it takes the alphabetically first `best_model_*.pth`, else `best_model.pth`, else any `*.pth` or `*.pt`, so keep one checkpoint there) → `predict_segmentation` (probability threshold 0.5; tiled at 1024 px with 128 px overlap above 1024 px, probabilities stitched) → outer contours ≥ 16 px² | `SegmentationOutput`: one label per region, region count, probability map |
+| segmentation | `ml.infer_images.load_shf_checkpoint` (cached; under `weights/fiber_segmentation/` it looks for `best_model_*.pth`, then `best_model.pth`, then any `*.pth` or `*.pt`, and fails the run if the first kind it finds matches more than one file) → `predict_segmentation` (probability threshold 0.5; tiled at 1024 px with 128 px overlap above 1024 px, probabilities stitched) → outer contours ≥ 16 px² | `SegmentationOutput`: one label per region, region count, probability map |
 | diameters | `ml.sam_polygon_diameters.compute_metrics` per region, × `scale_um_per_px` | `FiberMeasurement` per region: MIC diameter, min-Feret diameter, area, centroid. Card stats use MIC |
 
 **Result types:** each `FiberMeasurement` describes a *region*, not a single fiber, because
@@ -324,7 +324,7 @@ length (D-05).
 - `python -m tests.test_preview`: TIFF preview cache and 16-bit scaling.
 - `python -m tests.test_pipeline`: `run_pipeline` end to end on a synthetic image larger than
   one tile, with stand-in models: ROI crop, depth thresholding, tiled segmentation, contours,
-  MIC / min-Feret in µm.
+  MIC / min-Feret in µm; and that the checkpoint search refuses several candidates.
 
 **Browser checklist.** Run before trusting a release. Passed on 2026-10-27 with the stub
 pipeline and four real test images; items 1, 2 (results), 6 and 7 re-checked on 2026-12-06
