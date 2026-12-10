@@ -195,7 +195,7 @@ The batch rules (REQ-70–81) are in TODO.md Phase E.
     image folder falls back to converting in memory.
   - Browsing only: the pipeline reads the original files.
 - **Depth map / Segmentation** (Advanced): placeholder panels (T-40, T-41).
-- **F-64** Results: four stat cards (mean, median, standard deviation, fibers measured),
+- **F-64** Results: four stat cards (mean, median, standard deviation, regions measured),
   bound to `STATE.result`. The histogram card and the three export buttons are placeholders
   (T-30, T-32).
 

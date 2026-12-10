@@ -22,7 +22,7 @@ def build_results_tab() -> None:
                 ('mean', 'Mean diameter'),
                 ('median', 'Median diameter'),
                 ('std', 'Standard deviation'),
-                ('count', 'Fibers measured'),
+                ('count', 'Regions measured'),
             ]:
                 with ui.card().classes('fs-card p-5 gap-2'):
                     ui.label(title).classes('text-sm fs-text-secondary')
