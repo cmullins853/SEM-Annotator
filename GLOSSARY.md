@@ -45,7 +45,7 @@ One scale applied to every image in the image folder, instead of a scale per ima
 _Avoid_: Global scale, apply-to-all
 
 **ROI crop**:
-The percentage of the image's height, from the bottom, excluded from analysis to remove the metadata bar.
+Removing the metadata bar from the bottom of an SEM image so only sample is processed, set as a percentage of the image's height. It is usually applied after calibration, because the scale bar sits inside the metadata bar, unless the scale is already known.
 _Avoid_: Bottom crop, label pct, depth label
 
 ### Measurement
@@ -68,11 +68,11 @@ A binary image marking which pixels are fiber and which are not; it does not tel
 _Avoid_: Instance mask, label map
 
 **Region**:
-One connected area of fiber pixels in the segmentation mask, traced as a polygon; crossing or touching fibers merge into a single region.
-_Avoid_: Polygon (when talking to users), instance
+One connected area of the segmentation mask, which is hopefully a fiber. Regions and fibers don't match one to one: crossing fibers can merge into one region, and a fiber interrupted by another can split into several. Counts and per-item results are reported as regions, not fibers.
+_Avoid_: Fiber (for a counted item), polygon (when talking to users), instance
 
 **Fiber**:
-One physical strand in the sample. The model does not yet identify individual fibers, so "fiber count" currently means region count (see TODO D-02).
+One physical strand in the sample. The model can't yet tell individual fibers apart, so the app counts regions instead of fibers (see TODO D-02).
 _Avoid_: Strand, filament
 
 **Diameter**:
