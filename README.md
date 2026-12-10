@@ -16,6 +16,8 @@ Docs:
   the rules new UI code must follow, and the pipeline contract.
 - **[docs/TODO.md](docs/TODO.md)**: planned and unfinished work, and the open decisions.
 - **[docs/BUGS.md](docs/BUGS.md)**: defects found in testing.
+- **[GLOSSARY.md](GLOSSARY.md)**: the project's vocabulary (scale, region, MIC diameter, session…).
+- **[docs/adr/](docs/adr/)**: architecture decisions and why they were made.
 
 ## Layout
 

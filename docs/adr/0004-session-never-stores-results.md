@@ -1,0 +1,3 @@
+# The session stores pointers and edits, never results
+
+The restart session (`.fibersight_session.json` and `<image_dir>/.fibersight/session.json`) records only what is needed to rebuild the working set: folders, the selected image, scales and settings the user entered. Results and derived measurements are never written there; they belong in the output folder and are recomputed or reloaded from it, so there is never a second copy that can drift from the model output (REQ-51, REQ-81). An incompatible session payload bumps `SESSION_VERSION`, and old files are ignored rather than migrated, because everything in them can be re-entered cheaply.
