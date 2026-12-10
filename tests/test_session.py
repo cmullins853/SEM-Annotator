@@ -44,6 +44,20 @@ def test_image_scale_store_keeps_other_entries():
         assert set(data['images']) == {'a.tif', 'b.tif'}
 
 
+def test_rescan_finds_added_and_removed_images():
+    with tempfile.TemporaryDirectory() as tmp:
+        for name in ('a.png', 'b.png'):
+            (Path(tmp) / name).write_bytes(b'')
+        state = AppState(image_dir=str(tmp), image_files=['a.png', 'b.png'], selected_image='b.png')
+        (Path(tmp) / 'c.tif').write_bytes(b'')
+        (Path(tmp) / 'notes.txt').write_bytes(b'')
+        state.rescan_images()
+        assert state.image_files == ['a.png', 'b.png', 'c.tif'] and state.selected_image == 'b.png'
+        (Path(tmp) / 'b.png').unlink()
+        state.rescan_images()
+        assert state.image_files == ['a.png', 'c.tif'] and state.selected_image == 'a.png'
+
+
 def test_restore_applies_locked_scale():
     with tempfile.TemporaryDirectory() as tmp:
         for name in ('a.png', 'b.png'):                  # .png: no background preview work

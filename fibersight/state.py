@@ -59,6 +59,7 @@ class AppState:
     progress: float = 0.0
     error: str | None = None
     result: Any = None                      # pipeline.PipelineResult
+    result_image: str = ''                  # path of the image `result` came from
     log_lines: list[str] = field(default_factory=list)
     log_total: int = 0                      # monotonic; pages keep a cursor (REQ-27)
 
@@ -89,6 +90,18 @@ class AppState:
             self.scale_um_per_px = data.get('scale_um_per_px')
             self.scale_known_length = data.get('scale_known_length')
             self.scale_pixel_distance = data.get('scale_pixel_distance')
+
+    def rescan_images(self) -> None:
+        """Re-read the image folder, so images added or removed since it was opened show up
+        (REQ-47). Keeps the selection if the file still exists. Blocking: call via run.io_bound."""
+        files = scan_images(self.image_dir)
+        if files == self.image_files:
+            return
+        self.image_files = files
+        if self.selected_image not in files:
+            self.selected_image = ''
+            if files:
+                self.select_image(files[0])
 
     def step_image(self, delta: int) -> None:
         if self.selected_image in self.image_files:
@@ -185,7 +198,8 @@ async def run_job() -> None:
         STATE.log(f'ERROR: {exc}')
         STATE.error, STATE.status = str(exc), 'error'
         return
-    STATE.result = result                                   # REQ-23: data first, flags last
+    STATE.result_image = image_path                         # REQ-23: data first, flags last
+    STATE.result = result
     STATE.progress = 1.0
     STATE.status = 'complete' if result.fully_successful else 'error'
     STATE.generation += 1

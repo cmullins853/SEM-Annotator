@@ -6,7 +6,7 @@ from fastapi import Response
 from fastapi.responses import FileResponse
 from nicegui import app, run, ui
 
-from fibersight import preview
+from fibersight import preview, result_images
 from fibersight.pipeline import weights_present
 from fibersight.state import STATE
 from fibersight.ui.layout import build_page
@@ -31,6 +31,16 @@ async def serve_image(path: str):
         return Response(content=await run.io_bound(preview.render_png, p), media_type='image/png')
     except Exception:
         return Response(status_code=404)
+
+
+@app.get('/result/{kind}')
+async def serve_result(kind: str):
+    """A rendering of the current result for the Depth map / Segmentation tabs
+    (fibersight/result_images.py). Pages add ?gen=<generation> so a new run busts the cache."""
+    png = await run.io_bound(result_images.render_png, STATE.result, kind)
+    if png is None:
+        return Response(status_code=404)
+    return Response(content=png, media_type='image/png')
 
 
 @ui.page('/')
