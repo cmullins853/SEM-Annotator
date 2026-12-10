@@ -69,9 +69,9 @@ def build_page() -> None:
             with ui.tab_panel(img_tab):
                 viewer_sync = build_image_viewer(page)
             with ui.tab_panel(depth_tab_el):
-                build_depth_tab()
+                depth_sync = build_depth_tab()
             with ui.tab_panel(seg_tab_el):
-                build_segmentation_tab()
+                seg_sync = build_segmentation_tab()
             with ui.tab_panel(results_tab_el):
                 build_results_tab()
 
@@ -101,6 +101,8 @@ def build_page() -> None:
             dir_sync()
             scale_sync()
             log_sync()
+            depth_sync()
+            seg_sync()
             if view['status'] is not None and STATE.status != view['status']:
                 if STATE.status == 'complete':
                     ui.notify('Pipeline finished', type='positive')

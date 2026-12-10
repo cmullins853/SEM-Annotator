@@ -87,10 +87,8 @@ against a trained checkpoint. Do this before wiring the GUI to it.
 
 ## Phase D: Advanced views
 
-- [ ] **T-40** (F-62) Depth map tab: original | depth map side by side, mask overlay toggle,
-  live threshold preview (debounced). Build lazily (REQ-41).
-- [ ] **T-41** (F-63) Segmentation tab: mask overlay on the image, region count badge,
-  "mask only" toggle. Build lazily.
+- [ ] **T-40** (F-62) Depth map tab: live threshold preview (debounced), so the threshold can
+  be tuned without a full run. The side-by-side view and removed-pixel overlay are built.
 - [ ] **T-42** (F-53) Step-through mode: pause after each stage with "Next stage ▶". The
   switch exists but does nothing; hide it until this lands.
 - [ ] **T-43** (F-52) Stop button: cooperative cancel between stages (and images, REQ-77).
