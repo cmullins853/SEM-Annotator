@@ -60,6 +60,7 @@ class AppState:
     error: str | None = None
     result: Any = None                      # pipeline.PipelineResult
     result_image: str = ''                  # path of the image `result` came from
+    result_scale: float | None = None       # µm/px `result` was measured with
     log_lines: list[str] = field(default_factory=list)
     log_total: int = 0                      # monotonic; pages keep a cursor (REQ-27)
 
@@ -199,6 +200,7 @@ async def run_job() -> None:
         STATE.error, STATE.status = str(exc), 'error'
         return
     STATE.result_image = image_path                         # REQ-23: data first, flags last
+    STATE.result_scale = scale
     STATE.result = result
     STATE.progress = 1.0
     STATE.status = 'complete' if result.fully_successful else 'error'

@@ -1,4 +1,8 @@
+import os
+
 from nicegui import ui
+
+from fibersight.exports import can_export
 from fibersight.state import STATE
 
 
@@ -9,6 +13,13 @@ def _stat(result, key: str) -> str:
     if key == 'count':
         return str(len(d.fibers))
     return f'{getattr(d, f"{key}_diameter"):.2f} µm'
+
+
+def _download(kind: str) -> None:
+    if kind != 'csv' and not os.path.isfile(STATE.result_image):     # the CSV doesn't need the pixels
+        ui.notify(f'Image not found: {STATE.result_image}', type='negative')
+        return
+    ui.download.from_url(f'/export/{kind}')
 
 
 def build_results_tab() -> None:
@@ -40,14 +51,13 @@ def build_results_tab() -> None:
                     'fs-text-secondary text-sm')
             # Phase 2: ui.plotly histogram built from the measurement table, not pixels (REQ-40)
 
-        # ── Export buttons (not wired yet) ─────────────────────────────────────
+        # ── Export buttons (files come over HTTP from main.py's /export route) ──
         with ui.row().classes('gap-2 flex-wrap'):
-            ui.button('Download CSV', icon='download', color=None).props(
-                'unelevated no-caps').classes('text-sm fs-btn-secondary').tooltip(
-                'Per-fiber measurements')
-            ui.button('Download annotated image', icon='image', color=None).props(
-                'unelevated no-caps').classes('text-sm fs-btn-secondary').tooltip(
-                'PNG with fiber overlays')
-            ui.button('Download all (ZIP)', icon='folder_zip', color=None).props(
-                'unelevated no-caps').classes('text-sm fs-btn-secondary').tooltip(
-                'CSV, annotated image and stats JSON')
+            for kind, text, icon, tip in [
+                ('csv', 'Download CSV', 'download', 'Per-region measurements'),
+                ('annotated', 'Download annotated image', 'image', 'PNG with numbered regions'),
+                ('zip', 'Download all (ZIP)', 'folder_zip', 'CSV, stats JSON, annotated image, and the depth map and segmentation images'),
+            ]:
+                ui.button(text, icon=icon, color=None, on_click=lambda k=kind: _download(k)).props(
+                    'unelevated no-caps').classes('text-sm fs-btn-secondary').tooltip(tip) \
+                    .bind_enabled_from(STATE, 'result', backward=can_export)

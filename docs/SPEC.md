@@ -30,7 +30,7 @@ researcher with no command-line experience:
 | 3 | Exclude the metadata bar from analysis (ROI crop) | ✅ Works (§4.4); the default is open (D-04) |
 | 4 | Run the pre-trained model on the image | 🟡 Wired to the ML code (§6) and tested with stand-in models. No checkpoint trained on real SEM data has been run yet (T-01) |
 | 5 | Review the result: summary stats and a diameter histogram | 🟡 Stat cards work. No histogram (T-30) |
-| 6 | Export the measurements (CSV, annotated image) | ❌ Buttons exist but do nothing (T-32, T-33) |
+| 6 | Export the measurements (CSV, annotated image) | ✅ Download buttons work (§4.7). Nothing is written to the output folder yet (T-33) |
 | 7 | Close and come back without losing work | ✅ Refresh, extra tabs and restarts are handled (§3, §7) |
 
 The MVP's remaining work is TODO.md Phase 0 (a real checkpoint) and Phase C (results and
@@ -63,11 +63,12 @@ exports). Everything else in this spec (Advanced views, batch processing) is bey
 | `fibersight/files.py` | Folder scan, native folder picker (tkinter) |
 | `fibersight/preview.py` | TIFF → PNG display cache, 16-bit scaling, background pre-warm |
 | `fibersight/result_images.py` | PNG renderings of the last result for the Depth map and Segmentation tabs |
+| `fibersight/exports.py` | CSV, annotated PNG and ZIP for the Results tab's download buttons |
 | `fibersight/ui/` | `layout.py` (page, reconcile loop, Resume), `header.py`, `pipeline_log.py`, `theme.py`, `sidebar/*`, `center/*` |
 | `ml/` | Models, SHF patchify, training, inference and measurement, dataset prep, cluster job (§5) |
 | `scripts/` | Legacy desktop tools, retired one at a time (`scripts/README.md`). `depth_anything_remover.py` is still imported by the pipeline (T-15) |
 | `weights/` | Model weights, git-ignored (`weights/README.md`) |
-| `tests/` | `python -m tests.test_session`, `tests.test_preview`, `tests.test_result_images`, `tests.test_pipeline` (§8) |
+| `tests/` | `python -m tests.test_session`, `tests.test_preview`, `tests.test_result_images`, `tests.test_exports`, `tests.test_pipeline` (§8) |
 | `docs/` | This spec, TODO.md, BUGS.md, `adr/`, `archive/` (Synplex resilience spec), `agents/` (config for the agent skills) |
 | `GLOSSARY.md`, `AGENTS.md` | Project vocabulary; instructions for coding agents (`CLAUDE.md` imports `AGENTS.md`) |
 
@@ -126,7 +127,7 @@ marked *pending* have nothing to apply to yet; the TODO item that will need them
 | REQ-30/31 | After any `await`, don't touch a dead page; a dismissed dialog (`None`) means "not now" | `_offer_resume`, data-directory handlers |
 | REQ-32 | No file or DB handle held across a dialog | *pending* |
 | REQ-33/34 | `nicegui>=3.18`, `reconnect_timeout=30` | `pyproject.toml`, `main.py` |
-| REQ-40 | Pixels never go through the websocket; numbers stay at full resolution | `/image` and `/result/<kind>` HTTP routes |
+| REQ-40 | Pixels never go through the websocket; numbers stay at full resolution | `/image`, `/result/<kind>` and `/export/<kind>` HTTP routes |
 | REQ-41 | Build tab panels lazily | Depth/Segmentation tabs: the browser fetches their images only when the tab is opened |
 | REQ-42/43 | Update figures in place; keep zoom (`uirevision`) | *pending:* histogram (T-30) |
 | REQ-44 | No expensive work per slider tick | sliders bind to `STATE`; the overlay repaints in `sync`; viewer zoom runs in the browser |
@@ -226,9 +227,16 @@ The batch rules (REQ-70, REQ-72–81) are in TODO.md Phase E.
   Images come from `/result/<kind>` (`depth`, `depth_removed`, `regions`), rendered from
   `STATE.result` in memory and never written to disk.
 - **F-64** Results: four stat cards (mean and median MIC diameter, standard deviation,
-  regions measured), bound to `STATE.result`. The histogram card and the three export
-  buttons are placeholders (T-30, T-32). The cards keep showing the last result when
-  another image is selected (B-04).
+  regions measured), bound to `STATE.result`. The histogram card is a
+  placeholder (T-30). The cards keep showing the last result when another image is
+  selected (B-04).
+- **F-66** Downloads (Results), enabled once a result has measurements: per-region CSV (MIC and
+  min-Feret diameter, area, centroid), annotated PNG (regions tinted, outlined and numbered
+  as in the CSV) and a ZIP of both plus a stats JSON with the scale used and every picture the
+  Depth map and Segmentation tabs can show: plain image, depth map, removed pixels, regions
+  over the image, mask only (no depth pictures if depth masking was off). Built in memory by
+  `/export/<kind>` from `STATE.result` and named after the image the result came from, not
+  the selected one.
 
 ### 4.8 Model weights
 - **F-70** At startup, checks that `weights/depth_anything_v2_small/` and
@@ -334,6 +342,7 @@ length (D-05).
   store, restoring a locked scale.
 - `python -m tests.test_preview`: TIFF preview cache and 16-bit scaling.
 - `python -m tests.test_result_images`: the Depth map / Segmentation renderings and their cache.
+- `python -m tests.test_exports`: the download files' contents, and the changed-image error.
 - `python -m tests.test_pipeline`: `run_pipeline` end to end on a synthetic image larger than
   one tile, with stand-in models: ROI crop, depth thresholding, tiled segmentation, contours,
   MIC / min-Feret in µm; and that the checkpoint search refuses several candidates.
