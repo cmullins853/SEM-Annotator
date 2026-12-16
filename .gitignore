@@ -34,11 +34,10 @@ build/
 # FiberSight restart session (machine-local)
 /.fibersight_session.json
 
-# Local sample images (never committed)
-/test-images/
-
 # Image files
 *.png
 *.svg
 *.tif
 *.tiff
+# ...except the shared sample images (their .fibersight/preview/*.png cache stays ignored)
+!/test-images/*.tif

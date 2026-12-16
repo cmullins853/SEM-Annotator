@@ -1,0 +1,19 @@
+{
+  "images": {
+    "24-eSpin-Aligned-Fibers-2000rpm.jpg": {
+      "scale_known_length": 50.0,
+      "scale_pixel_distance": 363.0,
+      "scale_um_per_px": 0.13774104683195593
+    },
+    "50-03-10um01.tif": {
+      "scale_known_length": 10.0,
+      "scale_pixel_distance": 276.0018115882575,
+      "scale_um_per_px": 0.0362316462433881
+    },
+    "Sample4_50-50_PCL-ITA-HD_1ml-h_15kV_500x_03_2026-02-04_SC.tif": {
+      "scale_known_length": 20.0,
+      "scale_pixel_distance": 184.0,
+      "scale_um_per_px": 0.10869565217391304
+    }
+  }
+}
