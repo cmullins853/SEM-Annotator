@@ -33,8 +33,8 @@ researcher with no command-line experience:
 | 6 | Export the measurements (CSV, annotated image) | ✅ Download buttons work (§4.7). Nothing is written to the output folder yet (T-33) |
 | 7 | Close and come back without losing work | ✅ Refresh, extra tabs and restarts are handled (§3, §7) |
 
-The MVP's remaining work is TODO.md Phase 0 (a real checkpoint) and Phase C (results and
-exports). Everything else in this spec (Advanced views, batch processing) is beyond the MVP.
+The MVP's remaining work is TODO.md Phase 0 (measure accuracy, improve the model) and Phase C
+(histogram, output folder). Everything else in this spec (Advanced views, batch processing) is beyond the MVP.
 
 ### Scope and principles
 

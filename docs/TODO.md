@@ -21,9 +21,9 @@ The answers become F-requirements in SPEC.md. D-01, D-03, D-06 and D-07 were ans
 | D-04 | **Bottom-crop default.** GUI 0% vs ML 12%? | On both Zeiss test images the bar is the bottom 10.2%. Bar heights vary by instrument (the JPG sample has none), so auto-detecting the bar may beat any default. F-31 |
 | D-05 | **Orientation and length.** The v0.2 GUI spec promised per-fiber orientation and length; the ML code computes neither. Future metric (needs skeletonization), or drop for good? | Interim (2026-12-05): dropped from `FiberMeasurement`; confirm |
 | D-08 | **GPU on Windows.** The locked torch is CPU-only on Windows. Fast enough, or add a CUDA (or Intel XPU) torch index? | |
-| D-09 | **Weights distribution.** Release download, Hugging Face, Git LFS? How big is the checkpoint? | |
+| D-09 | **Weights distribution.** Release download, Hugging Face, Git LFS? How big is the checkpoint? | The December 2026 SAM checkpoint is 1.03 GB |
 | D-10 | **Paper scope.** Is the GUI a companion tool (appendix) or a core contribution? | Open since the v0.2 GUI spec |
-| D-11 | **Which model and SHF method ship in the GUI?** `ml/` now trains six backbones × eight methods, for segmentation and classification. The GUI needs one segmentation checkpoint, and `weights/README.md` assumes SAM | New with the Dec 2026 ML rewrite |
+| D-11 | **Which model and SHF method ship in the GUI?** `ml/` now trains six backbones × eight methods, for segmentation and classification. The GUI needs one segmentation checkpoint, and `weights/README.md` assumes SAM | New with the Dec 2026 ML rewrite. Testing so far uses SAM with `bth` at coverage 0.5, which misses too much to ship as is (B-70) |
 | D-12 | **Does the GUI use classification at all?** `ml/infer_images.py` added image classification. Is there a GUI feature for it (e.g. flag images without fibers), or is it research-only? | New with the Dec 2026 ML rewrite |
 | D-13 | **How were Connor's better-looking results made?** Which command, images and checkpoint, and were depth masking and tiling on? | Connor. With the app's old settings the CLI gives nearly the same mask as the app did, so the difference must be in the settings, images or weights |
 | D-14 | **Is 256 px² the right minimum region area?** It drops specks, but also real fibers shorter or thinner than that (a 5 px fiber must be 52 px long to count) | Brenden/Connor. Adjustable in Pipeline settings (F-42). May be better set in µm² or relative to the fiber width |
@@ -34,11 +34,12 @@ The answers become F-requirements in SPEC.md. D-01, D-03, D-06 and D-07 were ans
 ## Phase 0: Validate the ML code with a real checkpoint (MVP)
 
 - [ ] **T-01** Run a checkpoint trained on real tiles on real SEM images. Done 2026-12-16 for
-  the masks, checked by eye on the six images in `test-images/` (B-70..B-72). Left: compare the
+  the masks, checked by eye on the six images in `test-images/` (B-70..B-73). Left: compare the
   diameters with a few hand measurements.
 - [ ] **T-06** Label fibers by hand on a few of the `test-images/` and score the pipeline
   against them (mask IoU and diameter error). Every segmentation default was chosen without
   ground truth, from fewer specks and more repeatable masks, which is not the same as accuracy.
+  **Open: who labels them, Brenden or Connor?**
 - [ ] **T-07** With T-06's labels, re-test what was left out of the 2026-12-16 change:
   - Averaging each tile with its flipped copies: more repeatable than 25% overlap alone on all
     five images tried, but 4× slower, and worse than 50% overlap on `80-03-500x-101.tif`.
@@ -149,7 +150,8 @@ The Scope toggle ("Whole folder") exists but does nothing; hide it until this la
 
 ## Testing
 
-- [ ] **T-90** Remaining browser checks, once real weights exist (numbered as in the old checklist):
+- [ ] **T-90** Remaining browser checks. Real weights are available now, so 2b and 8–10 can be
+  run; 11 and 12 need batch processing (numbered as in the old checklist):
   - 2b. Run is disabled on both tabs *while* a run is in progress.
   - 8. Refresh during a real (multi-second) run: progress continues live, results land.
   - 9. Background the tab > 60 s mid-run, return: same page.
