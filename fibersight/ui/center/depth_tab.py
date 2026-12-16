@@ -5,6 +5,7 @@ from nicegui import ui
 from fibersight.state import STATE
 from fibersight.ui.center.result_view import (
     image_url, picture, placeholder, result_tab, result_url, source_line)
+from fibersight.ui.center.zoom import zoom_controls
 from fibersight.ui.theme import ROI_COLOR
 
 
@@ -19,7 +20,8 @@ def _removed_svg(w: int, h: int) -> str:
 
 
 def build_depth_tab() -> Callable[[], None]:
-    """DEPTH MAP tab: the image (removed pixels tinted) beside the depth map. Returns sync()."""
+    """DEPTH MAP tab: the image (removed pixels tinted) beside the depth map,
+    zooming and scrolling together. Returns sync()."""
     prefs = {'show_removed': True}                      # this page only, kept across new results
 
     def paint(view: dict) -> None:
@@ -43,15 +45,16 @@ def build_depth_tab() -> Callable[[], None]:
                 .classes('text-sm fs-text-secondary fs-num')
             show = ui.switch('Show removed pixels', value=prefs['show_removed']) \
                 .props('color=primary dense').classes('text-sm fs-text-secondary')
+            zoom_controls(view['zoom'])
 
         with ui.element('div').classes('w-full grid grid-cols-1 lg:grid-cols-2 gap-3'):
             with ui.column().classes('gap-1'):
                 ui.label('Image').classes('text-xs fs-text-muted')
-                image = picture(image_url(STATE.result_image),
+                image = picture('depth', w, h, image_url(STATE.result_image),
                                 _removed_svg(w, h) if prefs['show_removed'] else '')
             with ui.column().classes('gap-1'):
                 ui.label('Depth (brighter is nearer)').classes('text-xs fs-text-muted')
-                picture(result_url('depth'))
+                picture('depth', w, h, result_url('depth'))
 
         def toggle(e) -> None:
             prefs['show_removed'] = e.value
@@ -59,4 +62,4 @@ def build_depth_tab() -> Callable[[], None]:
 
         show.on_value_change(toggle)
 
-    return result_tab(paint)
+    return result_tab('depth', paint)

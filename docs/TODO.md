@@ -6,7 +6,7 @@ keeps its ID when it moves into SPEC.md as done.
 
 **MVP** marks what the single-image MVP needs (SPEC §1). Everything else comes after it.
 
-Updated 2026-12-10.
+Updated 2026-12-16.
 
 ---
 
@@ -21,27 +21,39 @@ The answers become F-requirements in SPEC.md. D-01, D-03, D-06 and D-07 were ans
 | D-04 | **Bottom-crop default.** GUI 0% vs ML 12%? | On both Zeiss test images the bar is the bottom 10.2%. Bar heights vary by instrument (the JPG sample has none), so auto-detecting the bar may beat any default. F-31 |
 | D-05 | **Orientation and length.** The v0.2 GUI spec promised per-fiber orientation and length; the ML code computes neither. Future metric (needs skeletonization), or drop for good? | Interim (2026-12-05): dropped from `FiberMeasurement`; confirm |
 | D-08 | **GPU on Windows.** The locked torch is CPU-only on Windows. Fast enough, or add a CUDA (or Intel XPU) torch index? | |
-| D-09 | **Weights distribution.** Release download, Hugging Face, Git LFS? How big is the checkpoint? | |
+| D-09 | **Weights distribution.** Release download, Hugging Face, Git LFS? How big is the checkpoint? | The December 2026 SAM checkpoint is 1.03 GB |
 | D-10 | **Paper scope.** Is the GUI a companion tool (appendix) or a core contribution? | Open since the v0.2 GUI spec |
-| D-11 | **Which model and SHF method ship in the GUI?** `ml/` now trains six backbones × eight methods, for segmentation and classification. The GUI needs one segmentation checkpoint, and `weights/README.md` assumes SAM | New with the Dec 2026 ML rewrite |
+| D-11 | **Which model and SHF method ship in the GUI?** `ml/` now trains six backbones × eight methods, for segmentation and classification. The GUI needs one segmentation checkpoint, and `weights/README.md` assumes SAM | New with the Dec 2026 ML rewrite. Testing so far uses SAM with `bth` at coverage 0.5, which misses too much to ship as is (B-70) |
 | D-12 | **Does the GUI use classification at all?** `ml/infer_images.py` added image classification. Is there a GUI feature for it (e.g. flag images without fibers), or is it research-only? | New with the Dec 2026 ML rewrite |
+| D-13 | **How were Connor's better-looking results made?** Which command, images and checkpoint, and were depth masking and tiling on? | Connor. With the app's old settings the CLI gives nearly the same mask as the app did, so the difference must be in the settings, images or weights |
+| D-14 | **Is 256 px² the right minimum region area?** It drops specks, but also real fibers shorter or thinner than that (a 5 px fiber must be 52 px long to count) | Brenden/Connor. Adjustable in Pipeline settings (F-42). May be better set in µm² or relative to the fiber width |
+| D-15 | **Should the model be trained on depth-masked images?** It would then expect masked input, and ADR 0005 would need revisiting | Connor |
 
 ---
 
 ## Phase 0: Validate the ML code with a real checkpoint (MVP)
 
-The Dec 2026 rewrite of the models, SHF patchify, training and inference has never been run
-against a trained checkpoint. Do this before wiring the GUI to it.
-
-- [ ] **T-01** Train (or take an existing) small SAM-SHF checkpoint on real tiles, then run
-  `ml.infer_images` and `ml.sam_infer_diameters` on real SEM images. Check the masks by eye
-  and the diameters against a few hand measurements.
+- [ ] **T-01** Run a checkpoint trained on real tiles on real SEM images. Done 2026-12-16 for
+  the masks, checked by eye on the six images in `test-images/` (B-70..B-73). Left: compare the
+  diameters with a few hand measurements.
+- [ ] **T-06** Label fibers by hand on a few of the `test-images/` and score the pipeline
+  against them (mask IoU and diameter error). Every segmentation default was chosen without
+  ground truth, from fewer specks and more repeatable masks, which is not the same as accuracy.
+  **Open: who labels them, Brenden or Connor?**
+- [ ] **T-07** With T-06's labels, re-test what was left out of the 2026-12-16 change:
+  - Averaging each tile with its flipped copies: more repeatable than 25% overlap alone on all
+    five images tried, but 4× slower, and worse than 50% overlap on `80-03-500x-101.tif`.
+  - The 2–98 percentile contrast stretch used in training (B-24): better on `50-03-10um01.tif`,
+    worse on both 500x `Sample` images and `80-03-500x-101.tif`.
+  - Overlap, fiber confidence and minimum area defaults. `Sample 1_500x_1_04.tif` went from 88%
+    of the top layer marked as fiber to 74%; find out whether that was real fiber.
 - [ ] **T-02** Fix the ML bugs in BUGS.md (B-12 onward), Blockers first. Before training the
   checkpoint that will ship, fix at least the loss (B-20), split leakage (B-21), edge-tile
   stretching (B-22) and the train/inference preprocessing mismatch (B-24); a model trained
   with them would have to be retrained.
-- [ ] **T-05** Fix the measurement bugs the GUI will inherit (B-60..B-66): filled holes,
-  min-Feret instances, quantization bias, full-image squashing, tiling, `fixed_length`.
+- [ ] **T-05** Fix the remaining measurement bugs (B-60..B-66). The GUI no longer has the
+  filled holes or the stretching; both remain in the CLIs. It still has the quantization bias
+  (B-63) and one diameter per merged region (B-61).
 - [ ] **T-03** Add an automated ML smoke test under `tests/`: build each model with random
   weights on CPU, save a checkpoint in the training format, run inference on a synthetic
   image, check output shapes. Catches train/infer format drift without a GPU.
@@ -64,8 +76,9 @@ against a trained checkpoint. Do this before wiring the GUI to it.
 - [ ] **T-16** (F-31) Set the ROI crop default per D-04 (the pipeline already honors it).
 - [ ] **T-18** (F-41) Diameter method setting, if users need it: the cards show MIC and
   min-Feret is computed per region but not shown.
-- [ ] **T-19** (F-42) Probability threshold (default 0.5) and minimum region area
-  (16 px²), if users need them.
+- [ ] **T-21** Bring the CLIs in line with the GUI pipeline (mask after the model, blended
+  tiles, pores kept), or move those steps from `pipeline.py` into `ml/` so both share them.
+  Connor's call, since it changes `ml/`.
 - [ ] **T-20** Decide D-08, D-09 and D-11, then update the install instructions and
   `weights/README.md` (which today describes only the SAM checkpoint layout).
 
@@ -137,7 +150,8 @@ The Scope toggle ("Whole folder") exists but does nothing; hide it until this la
 
 ## Testing
 
-- [ ] **T-90** Remaining browser checks, once real weights exist (numbered as in the old checklist):
+- [ ] **T-90** Remaining browser checks. Real weights are available now, so 2b and 8–10 can be
+  run; 11 and 12 need batch processing (numbered as in the old checklist):
   - 2b. Run is disabled on both tabs *while* a run is in progress.
   - 8. Refresh during a real (multi-second) run: progress continues live, results land.
   - 9. Background the tab > 60 s mid-run, return: same page.

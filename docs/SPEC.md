@@ -1,7 +1,7 @@
 # FiberSight Spec v0.5: MVP overview
 
 **What FiberSight is, what it does today, and the rules for building on it.**
-Updated 2026-12-10, after merging the pipeline-wiring and viewer-tools work (PRs #5, #6).
+Updated 2026-12-16, after the segmentation-fragment investigation (ADR 0005).
 
 This document describes the application **as built**. Work that is planned or unfinished
 is in [TODO.md](TODO.md), along with the open decisions. Defects found in testing are in
@@ -28,13 +28,13 @@ researcher with no command-line experience:
 | 1 | Open a folder of SEM images and browse them | ✅ Works (§4.2, §4.7) |
 | 2 | Calibrate the scale from the embedded scale bar | ✅ Works (§4.3); see B-01..B-03 |
 | 3 | Exclude the metadata bar from analysis (ROI crop) | ✅ Works (§4.4); the default is open (D-04) |
-| 4 | Run the pre-trained model on the image | 🟡 Wired to the ML code (§6) and tested with stand-in models. No checkpoint trained on real SEM data has been run yet (T-01) |
+| 4 | Run the pre-trained model on the image | 🟡 Runs with Connor's December 2026 SAM checkpoint (validation IoU 0.578). It misses whole fibers on some images, and accuracy on our images is unmeasured (B-70, T-06) |
 | 5 | Review the result: summary stats and a diameter histogram | 🟡 Stat cards work. No histogram (T-30) |
 | 6 | Export the measurements (CSV, annotated image) | ✅ Download buttons work (§4.7). Nothing is written to the output folder yet (T-33) |
 | 7 | Close and come back without losing work | ✅ Refresh, extra tabs and restarts are handled (§3, §7) |
 
-The MVP's remaining work is TODO.md Phase 0 (a real checkpoint) and Phase C (results and
-exports). Everything else in this spec (Advanced views, batch processing) is beyond the MVP.
+The MVP's remaining work is TODO.md Phase 0 (measure accuracy, improve the model) and Phase C
+(histogram, output folder). Everything else in this spec (Advanced views, batch processing) is beyond the MVP.
 
 ### Scope and principles
 
@@ -64,7 +64,7 @@ exports). Everything else in this spec (Advanced views, batch processing) is bey
 | `fibersight/preview.py` | TIFF → PNG display cache, 16-bit scaling, background pre-warm |
 | `fibersight/result_images.py` | PNG renderings of the last result for the Depth map and Segmentation tabs |
 | `fibersight/exports.py` | CSV, annotated PNG and ZIP for the Results tab's download buttons |
-| `fibersight/ui/` | `layout.py` (page, reconcile loop, Resume), `header.py`, `pipeline_log.py`, `theme.py`, `sidebar/*`, `center/*` |
+| `fibersight/ui/` | `layout.py` (page, reconcile loop, Resume), `header.py`, `pipeline_log.py`, `theme.py`, `sidebar/*`, `center/*` (`center/zoom.py` is the zoom shared by the image tabs) |
 | `ml/` | Models, SHF patchify, training, inference and measurement, dataset prep, cluster job (§5) |
 | `scripts/` | Legacy desktop tools, retired one at a time (`scripts/README.md`). `depth_anything_remover.py` is still imported by the pipeline (T-15) |
 | `weights/` | Model weights, git-ignored (`weights/README.md`) |
@@ -186,7 +186,18 @@ The batch rules (REQ-70, REQ-72–81) are in TODO.md Phase E.
 ### 4.5 Pipeline settings (Advanced)
 - **F-40** **Depth masking** switch (default on) and depth threshold: "Auto (Otsu)" on the
   depth map, or a manual 0–255 slider (default 80, the ML default). Pixels above the
-  threshold (nearer) are kept. With masking off, the depth stage is skipped.
+  threshold (nearer) are kept. With masking off, the depth stage is skipped. The mask limits
+  the model's output and never its input ([ADR 0005](adr/0005-depth-mask-applies-to-model-output.md)).
+- **F-42** **Segmentation and measurement**, used by the next run and kept in the session:
+
+  | Setting | Default | Range | Why this default |
+  |---|---|---|---|
+  | Fiber confidence | 0.50 | 0.05–0.95 | ML CLI default |
+  | Minimum region area | 256 px² | 0–4096 | One 16 × 16 model patch. The ML CLIs use 16 px², which let specks outnumber fibers in the statistics |
+  | Tile size | 1024 px | 512–2048 | What the model was trained on. At 1536 and 2048 px it called everything fiber on some test images |
+  | Tile overlap | 50% | 0–50% | Most repeatable masks on three of six test images (`50-03`, `80-03`, `Dec92022`), about the same on two, less repeatable than 12–25% on `Sample 1` (T-07) |
+
+  "Reset to defaults" restores these four. The defaults are constants at the top of `pipeline.py`.
 
 ### 4.6 Run controls
 - **F-50** Run pipeline (floating button, bottom right) is enabled when weights are present
@@ -201,7 +212,10 @@ The batch rules (REQ-70, REQ-72–81) are in TODO.md Phase E.
 - **F-60** Image: scrollable viewer with named SVG overlay layers (`roi`, `scale`). Zoom
   25–4000% with the buttons or Ctrl/Shift + wheel around the cursor (Ctrl+wheel no longer
   zooms the browser over the image); pixels render sharp from 2 screen px per image px. Zoom
-  runs in the browser (`--fs-zoom`); the server only shows the percentage.
+  runs in the browser (`--fs-zoom-<tab>`); the server only shows the percentage.
+- **F-68** The Depth map and Segmentation tabs have the same zoom (`center/zoom.py`), each with
+  its own level. The two Depth map panes zoom and scroll together. A re-run on the same image
+  keeps the zoom; a result from another image resets it.
 - **F-61** Images are served over HTTP from `/image`, which refuses paths outside the open
   folder. PNG/JPG are sent as is; TIFFs go through the preview cache (F-67). 8-bit gray is
   unchanged, palette → RGB, 16/32-bit gray is scaled 2–98 percentile to 8-bit (like the ML
@@ -232,7 +246,7 @@ The batch rules (REQ-70, REQ-72–81) are in TODO.md Phase E.
   selected (B-04).
 - **F-66** Downloads (Results), enabled once a result has measurements: per-region CSV (MIC and
   min-Feret diameter, area, centroid), annotated PNG (regions tinted, outlined and numbered
-  as in the CSV) and a ZIP of both plus a stats JSON with the scale used and every picture the
+  as in the CSV) and a ZIP of both plus a stats JSON with the scale, settings and depth threshold used, and every picture the
   Depth map and Segmentation tabs can show: plain image, depth map, removed pixels, regions
   over the image, mask only (no depth pictures if depth masking was off). Built in memory by
   `/export/<kind>` from `STATE.result` and named after the image the result came from, not
@@ -249,9 +263,8 @@ The batch rules (REQ-70, REQ-72–81) are in TODO.md Phase E.
 ## 5. The ML toolkit (`ml/`)
 
 Research code, run from the command line from the repo root. The GUI uses four pieces of
-it through `pipeline.py` (§6); the rest is for the model developers. No checkpoint trained
-on real SEM data has been run through the Dec 2026 model, SHF and inference rewrite
-(TODO T-01). A 2026-12-06 check with CPU-trained checkpoints on synthetic images showed that
+it through `pipeline.py` (§6); the rest is for the model developers. A checkpoint trained on
+real SEM data runs through it since 2026-12-16 (TODO T-01). A 2026-12-06 check with CPU-trained checkpoints on synthetic images showed that
 all six backbones train, save, load and run inference, and that inference reproduces the
 training pipeline. It also found blocking and silently-wrong bugs in packaging, training and
 measurement (BUGS.md).
@@ -262,7 +275,7 @@ measurement (BUGS.md).
 | SHF patchify (`ml/shf/`) | Saliency-driven quadtree patches, Morton (Z-order) sequence, GPU `roi_align` patch extraction, windowed attention support. Methods `base` (uniform grid) and the texture methods `intensity, uniform, canny, bth, wavelet, localvar, psd`. Patch budget from `coverage` |
 | Training (`ml/train/`) | `train_comparison.py`: segmentation, one model or a sweep (`--full-run`), `accelerate` multi-GPU, mixed precision, early stopping, resume, auto worker count. `train_classification.py`: image classification with folder, filename or mask-presence labels. `energy_monitor.py`: GPU energy logging |
 | Inference | `infer_images.py`: segmentation or classification; reads task, model, SHF method, coverage and class names from the checkpoint; tiles large images with overlap and stitches probabilities (**used by the GUI**). `sam_infer_diameters.py`: image → mask → polygons → diameters, optional Depth Anything background removal, optional tiling (its `load_image_rgb` is used by the GUI) |
-| Measurement | `sam_polygon_diameters.py`: from masks or polygon JSON, maximum inscribed circle (`mic`) and minimum Feret (`min_feret`) diameters, overlays, per-instance / per-polygon / per-image CSVs (its contour and metric functions are used by the GUI) |
+| Measurement | `sam_polygon_diameters.py`: from masks or polygon JSON, maximum inscribed circle (`mic`) and minimum Feret (`min_feret`) diameters, overlays, per-instance / per-polygon / per-image CSVs (its min-Feret function is used by the GUI) |
 | Dataset prep | `yolo_to_mask.py` (YOLO polygons → masks), `tile_generator.py` (image/mask tiling) |
 | Cluster | `batch-run.sh`: Compute Canada SLURM job (prep → tiling → training) |
 
@@ -287,7 +300,8 @@ run_pipeline(image_path: str, scale_um_per_px: float, config: PipelineConfig,
 ```
 
 `PipelineConfig` = `use_depth`, `depth_threshold_auto`, `depth_threshold_manual`,
-`roi_crop_bottom_pct`. `PipelineResult` = one `StageResult` per stage (`depth`,
+`roi_crop_bottom_pct`, `seg_threshold`, `min_area_px`, `tile_size`, `tile_overlap_pct`.
+`PipelineResult` = the config it ran with, plus one `StageResult` per stage (`depth`,
 `segmentation`, `diameters`), each with `success`, `data`, `error`, `duration_sec` and
 `skipped`.
 
@@ -297,8 +311,8 @@ run_pipeline(image_path: str, scale_um_per_px: float, config: PipelineConfig,
 |---|---|---|
 | (load) | `ml.sam_infer_diameters.load_image_rgb` (16-bit TIFFs rescaled to 8-bit). The ROI crop rows are excluded from every stage | — |
 | depth | `DepthAnythingPredictor` (`weights/depth_anything_v2_small`) → Otsu or manual threshold → keep pixels above it. With masking off: `StageResult(success=True, skipped=True)` | `DepthOutput`: depth map, mask, threshold applied |
-| segmentation | `ml.infer_images.load_shf_checkpoint` (cached; under `weights/fiber_segmentation/` it looks for `best_model_*.pth`, then `best_model.pth`, then any `*.pth` or `*.pt`, and fails the run if the first kind it finds matches more than one file) → `predict_segmentation` (probability threshold 0.5; tiled at 1024 px with 128 px overlap above 1024 px, probabilities stitched) → outer contours ≥ 16 px² | `SegmentationOutput`: one label per region, region count, probability map |
-| diameters | `ml.sam_polygon_diameters.compute_metrics` per region, × `scale_um_per_px` | `FiberMeasurement` per region: MIC diameter, min-Feret diameter, area, centroid. Card stats use MIC |
+| segmentation | `ml.infer_images.load_shf_checkpoint` (cached; under `weights/fiber_segmentation/` it looks for `best_model_*.pth`, then `best_model.pth`, then any `*.pth` or `*.pt`, and fails the run if the first kind it finds matches more than one file) → `predict_segmentation` on each tile of the **original** image. Tiles overlap and fade out toward their edges when blended; a side shorter than a tile is mirrored out to one → fiber confidence threshold → keep the top layer → fill gaps under 256 px², drop regions under the minimum area → connected areas | `SegmentationOutput`: one label per region (enclosed pores stay background), region count, probability map before the depth mask |
+| diameters | Per region, × `scale_um_per_px`: MIC from the distance to the nearest non-fiber pixel (pores and the image edge count), min-Feret from `ml.sam_polygon_diameters.min_feret_metrics` | `FiberMeasurement` per region: MIC diameter, min-Feret diameter, area, centroid. Card stats use MIC |
 
 **Result types:** each `FiberMeasurement` describes a *region*, not a single fiber, because
 the segmentation is semantic and crossing fibers merge (GLOSSARY; D-02). The field names
@@ -322,7 +336,7 @@ length (D-05).
 
 | Store | File | Holds | Written |
 |---|---|---|---|
-| Restart session | `.fibersight_session.json` (app folder) | image/output folders, selected image, scale mode and locked scale, ROI crop, mode, depth masking and threshold settings. `version: 1` | on change, from reconcile |
+| Restart session | `.fibersight_session.json` (app folder) | image/output folders, selected image, scale mode and locked scale, ROI crop, mode, depth masking, threshold, and segmentation settings. `version: 1` | on change, from reconcile |
 | Scale calibrations | `<image_dir>/.fibersight/session.json` | `images[filename] = {scale_um_per_px, scale_known_length, scale_pixel_distance}` | on Confirm |
 | Preview cache | `<image_dir>/.fibersight/preview/*.png` | display PNGs of TIFFs | in the background, on folder open |
 
@@ -344,8 +358,9 @@ length (D-05).
 - `python -m tests.test_result_images`: the Depth map / Segmentation renderings and their cache.
 - `python -m tests.test_exports`: the download files' contents, and the changed-image error.
 - `python -m tests.test_pipeline`: `run_pipeline` end to end on a synthetic image larger than
-  one tile, with stand-in models: ROI crop, depth thresholding, tiled segmentation, contours,
-  MIC / min-Feret in µm; and that the checkpoint search refuses several candidates.
+  one tile, with stand-in models: ROI crop, depth thresholding, depth mask applied after the
+  model, tile coverage and blending, speck/gap/pore handling, settings, MIC / min-Feret in µm;
+  and that the checkpoint search refuses several candidates.
 
 **Browser checklist.** Run before trusting a release. Passed on 2026-10-27 with the stub
 pipeline and four real test images; items 1, 2 (results), 6 and 7 re-checked on 2026-12-06
@@ -359,3 +374,5 @@ with synthetic 8- and 16-bit TIFFs. Checks that need real weights or batch are i
 5. Delete the image folder or corrupt the session file → no prompt, no crash (`tests/test_session.py`).
 6. A scale line on a zoomed image gives the same pixel distance as unzoomed.
 7. `/image` refuses paths outside the open folder.
+8. Ctrl+wheel zooms around the cursor on the Image, Depth map and Segmentation tabs, and both
+   Depth map panes follow each other (passed 2026-12-16, headless Chrome, real weights).

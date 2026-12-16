@@ -5,6 +5,7 @@ from nicegui import ui
 from fibersight.state import STATE
 from fibersight.ui.center.result_view import (
     image_url, picture, placeholder, result_tab, result_url, source_line)
+from fibersight.ui.center.zoom import zoom_controls
 
 
 def _regions_svg(w: int, h: int, mask_only: bool) -> str:
@@ -36,8 +37,10 @@ def build_segmentation_tab() -> Callable[[], None]:
                 .tooltip('Connected areas of the mask; crossing fibers merge into one region')
             mask_only = ui.switch('Mask only', value=prefs['mask_only']) \
                 .props('color=primary dense').classes('text-sm fs-text-secondary')
+            zoom_controls(view['zoom'])
 
-        image = picture(image_url(STATE.result_image), _regions_svg(w, h, prefs['mask_only']))
+        image = picture('segmentation', w, h, image_url(STATE.result_image),
+                        _regions_svg(w, h, prefs['mask_only']))
 
         def toggle(e) -> None:
             prefs['mask_only'] = e.value
@@ -45,4 +48,4 @@ def build_segmentation_tab() -> Callable[[], None]:
 
         mask_only.on_value_change(toggle)
 
-    return result_tab(paint)
+    return result_tab('segmentation', paint)

@@ -15,7 +15,8 @@ from typing import Any
 
 from fibersight import preview, session
 from fibersight.files import scan_images
-from fibersight.pipeline import STAGES, PipelineConfig, run_pipeline
+from fibersight.pipeline import (
+    MIN_AREA_PX, SEG_THRESHOLD, STAGES, TILE_OVERLAP_PCT, TILE_SIZE, PipelineConfig, run_pipeline)
 
 LOG_MAX = 500
 
@@ -47,6 +48,10 @@ class AppState:
     use_depth: bool = True                  # Depth Anything masking before segmentation
     depth_threshold_auto: bool = True       # Otsu on the depth map
     depth_threshold_manual: int = 80        # ml CLI default
+    seg_threshold: float = SEG_THRESHOLD
+    min_area_px: int = MIN_AREA_PX
+    tile_size: int = TILE_SIZE
+    tile_overlap_pct: int = TILE_OVERLAP_PCT
 
     # ── Models / previews ──────────────────────────────────────────────────────
     models_ok: bool = False                 # set once at startup by main.py
@@ -129,6 +134,10 @@ class AppState:
         if self.scale_mode == 'locked':
             self.scale_um_per_px, self.scale_known_length, self.scale_pixel_distance = locked
 
+    def reset_segmentation_settings(self) -> None:
+        self.seg_threshold, self.min_area_px = SEG_THRESHOLD, MIN_AREA_PX
+        self.tile_size, self.tile_overlap_pct = TILE_SIZE, TILE_OVERLAP_PCT
+
     def log(self, message: str) -> None:
         """Safe from the worker thread: appends to state, never to a widget (REQ-26)."""
         ts = datetime.datetime.now().strftime('%H:%M:%S')
@@ -182,6 +191,10 @@ async def run_job() -> None:
         depth_threshold_auto=STATE.depth_threshold_auto,
         depth_threshold_manual=STATE.depth_threshold_manual,
         roi_crop_bottom_pct=STATE.roi_crop_bottom_pct,
+        seg_threshold=STATE.seg_threshold,
+        min_area_px=STATE.min_area_px,
+        tile_size=STATE.tile_size,
+        tile_overlap_pct=STATE.tile_overlap_pct,
     )
     STATE.status, STATE.error, STATE.progress = 'running', None, 0.0
     STATE.log(f'Running pipeline on {name}')

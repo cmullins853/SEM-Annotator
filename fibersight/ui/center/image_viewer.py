@@ -6,71 +6,24 @@ from nicegui import ui
 from nicegui.events import GenericEventArguments, MouseEventArguments
 from fibersight.pipeline import crop_row
 from fibersight.state import STATE
+from fibersight.ui.center.zoom import reset_zoom, zoom_controls, zoom_frame, zoom_state
 from fibersight.ui.theme import SCALE_COLOR, ROI_COLOR
 
-ZOOM_MIN, ZOOM_MAX = 25, 4000       # % of the viewer width; 4000% shows single pixels on big SEMs
 NUDGE_BIG = 10                      # px per Shift+arrow
 ROI_MAX_PCT = 50.0                  # same limit as the sidebar slider
 
-# Zoom runs in the browser so the wheel feels instant. It sets --fs-zoom on <html>
-# (not on a NiceGUI element, whose style Vue rewrites on every server update) and
-# reports the new value back with emitEvent('fs_zoom'). Ctrl/Shift + wheel over the
-# image zooms around the cursor; the non-passive listener stops the browser zooming
-# the page. Arrow keys emit fs_nudge while window.fsNudge is set (scale line drawn).
-_VIEWER_JS = f'''
-<style>
-  .fs-viewer-img {{ width: calc(var(--fs-zoom, 100) * 1%); display: block; }}
-  .fs-viewer-scroll {{ overflow-anchor: none; }}   /* our zoom sets the scroll position itself */
-  html[data-fs-pixel] .fs-viewer-img img {{ image-rendering: pixelated; }}
-</style>
+# Arrow keys emit fs_nudge while window.fsNudge is set (scale line drawn).
+_NUDGE_JS = f'''
 <script>
-window.fsViewer = (() => {{
-  const MIN = {ZOOM_MIN}, MAX = {ZOOM_MAX};
-  let zoom = 100, timer = null;
-  const parts = () => [document.querySelector('.fs-viewer-scroll'),
-                       document.querySelector('.fs-viewer-img')];
-  function report() {{
-    clearTimeout(timer);
-    timer = setTimeout(() => emitEvent('fs_zoom', {{pct: Math.round(zoom)}}), 60);
-  }}
-  function apply(next, cx, cy) {{
-    zoom = Math.min(MAX, Math.max(MIN, next));
-    const [scroll, img] = parts();
-    if (!scroll || !img) return;
-    const sr = scroll.getBoundingClientRect(), before = img.getBoundingClientRect();
-    if (cx === undefined) {{ cx = sr.left + scroll.clientWidth / 2; cy = sr.top + scroll.clientHeight / 2; }}
-    const fx = before.width ? (cx - before.left) / before.width : 0;
-    const fy = before.height ? (cy - before.top) / before.height : 0;
-    document.documentElement.style.setProperty('--fs-zoom', zoom);
-    const after = img.getBoundingClientRect();          // forces layout at the new size
-    scroll.scrollLeft += after.left + fx * after.width - cx;   // keep the point under the cursor
-    scroll.scrollTop += after.top + fy * after.height - cy;
-    const el = img.querySelector('img');
-    const screenPerPixel = el && el.naturalWidth ? after.width * devicePixelRatio / el.naturalWidth : 0;
-    document.documentElement.toggleAttribute('data-fs-pixel', screenPerPixel >= 2);
-    report();
-  }}
-  document.addEventListener('wheel', (e) => {{
-    if (!(e.ctrlKey || e.shiftKey || e.metaKey) || !e.target.closest('.fs-viewer-scroll')) return;
-    e.preventDefault();
-    let d = e.deltaY || e.deltaX;                       // Shift+wheel arrives as deltaX in Chrome
-    if (e.deltaMode === 1) d *= 16; else if (e.deltaMode === 2) d *= 400;
-    apply(zoom * Math.exp(-d * 0.002), e.clientX, e.clientY);
-  }}, {{passive: false}});
-  document.addEventListener('keydown', (e) => {{
-    const t = e.target;
-    if (!window.fsNudge || (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))) return;
-    const s = e.shiftKey ? {NUDGE_BIG} : 1;
-    const m = {{ArrowLeft: [-s, 0], ArrowRight: [s, 0], ArrowUp: [0, -s], ArrowDown: [0, s]}}[e.key];
-    if (!m) return;
-    e.preventDefault();
-    emitEvent('fs_nudge', {{dx: m[0], dy: m[1]}});
-  }});
-  return {{
-    zoomBy: (f) => apply(zoom * f),
-    reset: () => apply(100),
-  }};
-}})();
+document.addEventListener('keydown', (e) => {{
+  const t = e.target;
+  if (!window.fsNudge || (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))) return;
+  const s = e.shiftKey ? {NUDGE_BIG} : 1;
+  const m = {{ArrowLeft: [-s, 0], ArrowRight: [s, 0], ArrowUp: [0, -s], ArrowDown: [0, s]}}[e.key];
+  if (!m) return;
+  e.preventDefault();
+  emitEvent('fs_nudge', {{dx: m[0], dy: m[1]}});
+}});
 </script>
 '''
 
@@ -141,7 +94,8 @@ def build_image_viewer(page: dict) -> Callable[[], None]:
     # Named SVG overlay layers, composed in insertion order into img.content.
     layers: dict[str, str] = {'roi': '', 'scale': ''}
 
-    ui.add_body_html(_VIEWER_JS)
+    ui.add_body_html(_NUDGE_JS)
+    zoom = zoom_state('image')
 
     with ui.column().classes('w-full gap-2'):
 
@@ -149,14 +103,7 @@ def build_image_viewer(page: dict) -> Callable[[], None]:
         with ui.row().classes('w-full items-center justify-between px-1'):
             filename_label = ui.label('No image loaded').classes(
                 'text-sm fs-mono fs-text-secondary truncate max-w-[60%]')
-            with ui.row().classes('items-center gap-1'):
-                ui.button(icon='zoom_out', on_click=lambda: _js('fsViewer.zoomBy(0.8)'), color=None).props(
-                    'flat dense size=sm').classes('fs-btn-icon').tooltip('Zoom out (Ctrl or Shift + scroll)')
-                zoom_label = ui.label('100%').classes('text-xs fs-mono fs-text-secondary w-12 text-center')
-                ui.button(icon='zoom_in', on_click=lambda: _js('fsViewer.zoomBy(1.25)'), color=None).props(
-                    'flat dense size=sm').classes('fs-btn-icon').tooltip('Zoom in (Ctrl or Shift + scroll)')
-                ui.button(icon='fit_screen', on_click=lambda: _js('fsViewer.reset()'), color=None).props(
-                    'flat dense size=sm').classes('fs-btn-icon').tooltip('Fit width')
+            zoom_controls(zoom)
 
         # ── Drawing tips banner (hidden when not drawing) ──────────────────────
         tips_row = ui.row().classes(
@@ -171,16 +118,8 @@ def build_image_viewer(page: dict) -> Callable[[], None]:
         tips_row.set_visibility(False)
 
         # ── Scrollable image container ─────────────────────────────────────────
-        # The box keeps the image's aspect ratio (capped at the window height) and
-        # never grows with zoom, so zooming near an edge keeps that edge under the cursor.
-        with ui.element('div').classes('w-full rounded-lg border fs-border overflow-hidden bg-black'):
-            with ui.element('div').classes('fs-viewer-scroll w-full overflow-auto select-none').style(
-                    'max-height: calc(100vh - 262px); min-height: 0; cursor: default;') as scroll_div:
-
-                img = ui.interactive_image(source='', events=['click'], cross=False).classes('fs-viewer-img')
-
-    def _js(code: str) -> None:
-        ui.run_javascript(code)
+        with zoom_frame('image') as scroll_div:
+            img = ui.interactive_image(source='', events=['click'], cross=False).classes('fs-zoom-img')
 
     def paint() -> None:
         img.content = '\n'.join(f'<g id="layer-{n}">{s}</g>' for n, s in layers.items() if s)
@@ -227,14 +166,10 @@ def build_image_viewer(page: dict) -> Callable[[], None]:
             return 'crosshair'
         return 'ns-resize' if roi['drag'] or roi['hot'] else 'default'
 
-    # ── Zoom / nudge events from the browser ───────────────────────────────────
-    def on_zoom(e: GenericEventArguments) -> None:
-        zoom_label.set_text(f'{int(e.args.get("pct", 100))}%')
-
+    # ── Nudge events from the browser ──────────────────────────────────────────
     def on_nudge(e: GenericEventArguments) -> None:
         nudge(int(e.args.get('dx', 0)), int(e.args.get('dy', 0)))
 
-    ui.on('fs_zoom', on_zoom)
     ui.on('fs_nudge', on_nudge)
 
     # ── ROI drag ───────────────────────────────────────────────────────────────
@@ -370,7 +305,7 @@ def build_image_viewer(page: dict) -> Callable[[], None]:
         path = STATE.selected_image_path
         if path != shown['path']:
             if shown['path'] is not None:                   # not on first build: no socket yet
-                _js('fsViewer.reset()')
+                reset_zoom('image')
             shown['path'] = path
             img.set_source(f'/image?path={urllib.parse.quote(path)}' if path else '')
             filename_label.set_text(STATE.selected_image or 'No image loaded')

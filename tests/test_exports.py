@@ -15,7 +15,7 @@ from PIL import Image
 
 from fibersight import exports
 from fibersight.pipeline import (
-    DepthOutput, DiameterOutput, FiberMeasurement, PipelineResult, SegmentationOutput, StageResult)
+    DepthOutput, DiameterOutput, FiberMeasurement, PipelineConfig, PipelineResult, SegmentationOutput, StageResult)
 
 H, W = 120, 160
 
@@ -30,7 +30,8 @@ def _result(depth=True) -> PipelineResult:
     return PipelineResult(
         StageResult(True, DepthOutput(keep * 200, keep, 100)) if depth else StageResult(True, skipped=True),
         StageResult(True, SegmentationOutput(labels, 2, np.zeros((H, W), np.float32))),
-        StageResult(True, DiameterOutput(fibers, mean_diameter=4.0, std_diameter=1.4, median_diameter=4.0)))
+        StageResult(True, DiameterOutput(fibers, mean_diameter=4.0, std_diameter=1.4, median_diameter=4.0)),
+        PipelineConfig(min_area_px=64))
 
 
 def _build(kind: str, size=(H, W), depth=True):
@@ -86,6 +87,7 @@ def test_zip_without_depth_masking_has_no_depth_pictures():
 def test_zip_stats():
     stats = json.loads(_unzip()['stats.json'])
     assert stats['regions_measured'] == 2 and stats['scale_um_per_px'] == 0.1
+    assert stats['settings']['min_area_px'] == 64 and stats['depth_threshold_applied'] == 100
 
 
 def test_changed_image_is_an_error():
