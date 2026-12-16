@@ -195,7 +195,7 @@ The batch rules (REQ-70, REQ-72–81) are in TODO.md Phase E.
   | Fiber confidence | 0.50 | 0.05–0.95 | ML CLI default |
   | Minimum region area | 256 px² | 0–4096 | One 16 × 16 model patch. The ML CLIs use 16 px², which let specks outnumber fibers in the statistics |
   | Tile size | 1024 px | 512–2048 | What the model was trained on. At 1536 and 2048 px it called everything fiber on some test images |
-  | Tile overlap | 50% | 0–50% | Gave the most repeatable masks of the single-pass options tried (T-07) |
+  | Tile overlap | 50% | 0–50% | Most repeatable masks on three of six test images (`50-03`, `80-03`, `Dec92022`), about the same on two, less repeatable than 12–25% on `Sample 1` (T-07) |
 
   "Reset to defaults" restores these four. The defaults are constants at the top of `pipeline.py`.
 
