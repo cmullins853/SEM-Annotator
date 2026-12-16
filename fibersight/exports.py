@@ -13,6 +13,7 @@ import csv
 import io
 import json
 import zipfile
+from dataclasses import asdict
 from pathlib import Path
 
 import cv2
@@ -73,6 +74,8 @@ def _stats(result, image_path: str, scale_um_per_px: float) -> bytes:
         'mean_mic_diameter_um': d.mean_diameter,
         'median_mic_diameter_um': d.median_diameter,
         'std_mic_diameter_um': d.std_diameter,
+        'settings': asdict(result.config) if result.config else None,
+        'depth_threshold_applied': result.depth.data.threshold_value if result.depth.data else None,
     }, indent=2, ensure_ascii=False).encode('utf-8')
 
 

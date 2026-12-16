@@ -89,6 +89,105 @@ def test_depth_off_is_skipped_and_crop_still_applies():
     assert result.segmentation.data.fiber_count == 4
 
 
+def test_model_sees_the_original_pixels_and_depth_mask_applies_after():
+    """ADR 0005: blacking out the background before the model breaks its mask up."""
+    _install_fakes()
+    seen = []
+
+    class LeftIsNear:
+        def predict(self, img_bgr):
+            depth = np.zeros(img_bgr.shape[:2], dtype=np.uint8)
+            depth[:, :W // 2] = 200
+            return depth
+
+    class Spy(type(pipeline._models['seg'].model)):
+        def forward(self, batch):
+            seen.append(float(batch['full_image'].min()))
+            return super().forward(batch)
+
+    pipeline._models['depth'] = LeftIsNear()
+    pipeline._models['seg'].model = Spy().eval()
+    result, _ = _run(PipelineConfig(roi_crop_bottom_pct=10.0))
+    assert seen and min(seen) > 0.1, min(seen)                       # background is 30/255, never 0
+    labels = result.segmentation.data.instance_mask
+    assert labels[:, :W // 2].any() and not labels[:, W // 2:].any()
+
+
+def test_tiles_that_disagree_blend_without_a_seam():
+    _install_fakes()
+
+    class Alternating(type(pipeline._models['seg'].model)):
+        n = 0
+
+        def forward(self, batch):
+            import torch
+            Alternating.n += 1
+            logit = 10.0 if Alternating.n % 2 else -10.0
+            return {'logits': torch.full_like(batch['full_image'][:, :1], logit), 'pixel_space': True}
+
+    pipeline._models['seg'].model = Alternating().eval()
+    prob = pipeline._predict_tiled(np.full((1024, 1792, 3), 90, np.uint8), 1024, 256)
+    assert prob[:, 0].min() > 0.99 and prob[:, -1].max() < 0.01      # each tile alone at its far side
+    assert np.abs(np.diff(prob, axis=1)).max() < 0.02                # no straight cut between them
+
+
+def test_small_images_are_not_stretched():
+    _install_fakes()
+    shapes = []
+
+    class Spy(type(pipeline._models['seg'].model)):
+        def forward(self, batch):
+            shapes.append(batch['full_image'][0, 0].numpy().copy())
+            return super().forward(batch)
+
+    pipeline._models['seg'].model = Spy().eval()
+    image = np.full((300, 700, 3), 30, np.uint8)
+    image[100:120] = 220                                             # 20 px fiber
+    prob = pipeline._predict_tiled(image, 1024, 512)
+    assert prob.shape == (300, 700) and (prob[:, 5] > 0.5).sum() == 20
+    assert len(shapes) == 1 and (shapes[0][:300, 5] > 0.5).sum() == 20    # model saw it 20 px wide
+
+
+def test_tiles_cover_every_pixel():
+    for length in (700, 1024, 1025, 1792, 1793, 4096):
+        for pct in (0, 25, 50):
+            starts = pipeline._tile_starts(length, 1024, 1024 * pct // 100)
+            covered = np.zeros(length, bool)
+            for s in starts:
+                assert s >= 0 and (s + 1024 <= length or s == 0)
+                covered[s:s + 1024] = True
+            assert covered.all() and len(set(starts)) == len(starts), (length, pct, starts)
+
+
+def test_specks_dropped_gaps_filled_pores_kept():
+    mask = np.zeros((300, 400), bool)
+    for x in (50, 250):
+        mask[50:250, x:x + 20] = True                                # a "#" of 20 px fibers
+    for y in (70, 200):
+        mask[y:y + 20, 30:290] = True
+    mask[120:124, 58:62] = False                                     # a speck-sized gap in a fiber
+    mask[5:12, 350:357] = True                                       # a 49 px² speck
+    labels, n = pipeline._label_regions(mask, 256)
+    assert n == 1 and labels[8, 352] == 0 and labels[122, 60] == 1
+    assert labels[150, 150] == 0                                     # the enclosed pore isn't fiber
+    assert pipeline._label_regions(mask, 0)[1] == 2
+
+    d = pipeline._stage_diameters(labels, 1.0)
+    assert len(d.fibers) == 1 and 18 <= d.mean_diameter <= 30, d.mean_diameter   # junction, not pore
+
+
+def test_settings_reach_the_run():
+    _install_fakes()
+    result, _ = _run(PipelineConfig(use_depth=False, roi_crop_bottom_pct=10.0, min_area_px=1e6))
+    assert result.segmentation.data.fiber_count == 0
+    assert not result.diameters.success and 'No fiber regions' in result.diameters.error
+    assert result.config.min_area_px == 1e6
+    for tile in pipeline.TILE_SIZES:
+        result, _ = _run(PipelineConfig(use_depth=False, roi_crop_bottom_pct=10.0, tile_size=tile,
+                                        tile_overlap_pct=50))
+        assert result.segmentation.data.fiber_count == 4, (tile, result.segmentation.error)
+
+
 def test_failure_blocks_later_stages():
     _install_fakes()
 

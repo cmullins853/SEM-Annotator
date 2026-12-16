@@ -71,6 +71,23 @@ def test_restore_applies_locked_scale():
         assert state.scale_um_per_px == 0.3 and state.advanced_mode
 
 
+def test_segmentation_settings_survive_restart_and_reset():
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / 'a.png').write_bytes(b'')
+        saved = session.build_payload(AppState(image_dir=tmp, seg_threshold=0.3, min_area_px=64,
+                                               tile_size=2048, tile_overlap_pct=50))
+        state = AppState()
+        state.restore(saved)
+        assert (state.seg_threshold, state.min_area_px, state.tile_size, state.tile_overlap_pct) == (0.3, 64, 2048, 50)
+        state.reset_segmentation_settings()
+        fresh = AppState()
+        assert (state.seg_threshold, state.min_area_px, state.tile_size, state.tile_overlap_pct) == (
+            fresh.seg_threshold, fresh.min_area_px, fresh.tile_size, fresh.tile_overlap_pct)
+        old = {k: v for k, v in saved.items() if k not in ('seg_threshold', 'tile_size')}   # older file
+        state.restore(old)
+        assert state.seg_threshold == fresh.seg_threshold
+
+
 if __name__ == '__main__':
     for name, fn in list(globals().items()):
         if name.startswith('test_'):

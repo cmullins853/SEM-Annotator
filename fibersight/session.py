@@ -21,6 +21,7 @@ FIELDS = (
     'roi_crop_bottom_pct', 'roi_preview_active',
     'advanced_mode', 'step_through', 'batch_mode',
     'depth_threshold_auto', 'depth_threshold_manual', 'use_depth',
+    'seg_threshold', 'min_area_px', 'tile_size', 'tile_overlap_pct',
 )
 
 
