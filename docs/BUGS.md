@@ -50,9 +50,8 @@ shows A's stats, with nothing saying which image they belong to. Misleading now 
 the pipeline produces real results. See TODO T-35.
 
 ### B-05 · Minor · Reproduced: placeholder controls look live
-Scope ("Whole folder"), Step-through and the three export buttons respond to clicks but do
-nothing. Hide or disable them until they're wired
-(TODO T-32, T-42, T-50).
+Scope ("Whole folder") and Step-through respond to clicks but do nothing. Hide or disable
+them until they're wired (TODO T-42, T-50).
 
 ---
 

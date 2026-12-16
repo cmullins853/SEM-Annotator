@@ -77,7 +77,6 @@ against a trained checkpoint. Do this before wiring the GUI to it.
 - [ ] **T-31** (F-65) Advanced results panels: per-region table and an annotated overlay
   (MIC circles / Feret lines, like `ml/sam_polygon_diameters.py::draw_measurements`) as an
   `annotations` SVG layer on the Image tab.
-- [ ] **T-32** (F-66) Wire the export buttons: per-region CSV (MIC and min-Feret), annotated PNG, stats JSON, ZIP of all.
 - [ ] **T-33** Write each run's outputs to the output folder (masks, polygons, CSV, overlay).
   Decide whether Run requires an output folder; today it doesn't ask for one.
 - [ ] **T-34** (F-80) On image switch, if results exist in the output folder, show "already
