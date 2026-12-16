@@ -12,6 +12,7 @@ from typing import Callable
 from nicegui import ui
 
 from fibersight.state import STATE
+from fibersight.ui.center.zoom import reset_zoom, zoom_frame, zoom_state
 
 
 def image_url(path: str) -> str:
@@ -37,22 +38,27 @@ def source_line() -> ui.label:
         return ui.label('not the selected image').classes('text-xs fs-text-warn')
 
 
-def picture(source: str, content: str = '') -> ui.interactive_image:
-    """An image with an SVG overlay in image-pixel coordinates, in a dark frame."""
-    with ui.element('div').classes('w-full rounded-lg border fs-border overflow-hidden bg-black'):
-        return ui.interactive_image(source, content=content).classes('w-full')
+def picture(group: str, w: int, h: int, source: str, content: str = '') -> ui.interactive_image:
+    """A w x h image with an SVG overlay in image-pixel coordinates, in a zoomable frame.
+    Pictures with the same group zoom and scroll together (zoom.py)."""
+    with zoom_frame(group, w, h):
+        return ui.interactive_image(source, content=content).classes('fs-zoom-img')
 
 
-def result_tab(paint: Callable[[dict], None]) -> Callable[[], None]:
+def result_tab(group: str, paint: Callable[[dict], None]) -> Callable[[], None]:
     """Build a tab whose content `paint(view)` rebuilds when a new result lands.
-    `paint` may store the 'not the selected image' label in view['stale']. Returns sync()."""
-    view: dict = {'key': None, 'stale': None}
+    `paint` may store the 'not the selected image' label in view['stale'] and shows
+    `zoom_controls(view['zoom'])` for the pictures in zoom group `group`. Returns sync()."""
+    view: dict = {'key': None, 'stale': None, 'image': None, 'zoom': zoom_state(group)}
     content = ui.column().classes('w-full gap-3 py-2')
 
     def sync() -> None:
         key = (STATE.generation, id(STATE.result))
         if key != view['key']:                          # REQ-13: rebuild only on a new result
             view['key'], view['stale'] = key, None
+            if view['image'] not in (None, STATE.result_image):     # a re-run on one image keeps the zoom
+                reset_zoom(group)
+            view['image'] = STATE.result_image or None
             content.clear()
             with content:
                 paint(view)

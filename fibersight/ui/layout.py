@@ -24,6 +24,7 @@ from fibersight.ui.center.image_viewer import build_image_viewer
 from fibersight.ui.center.depth_tab import build_depth_tab
 from fibersight.ui.center.segmentation_tab import build_segmentation_tab
 from fibersight.ui.center.results_tab import build_results_tab
+from fibersight.ui.center.zoom import ZOOM_HTML
 
 _resume: dict = {'done': False, 'holder': None}   # server scope, once per server start (REQ-59)
 
@@ -32,6 +33,7 @@ def build_page() -> None:
     """Assemble the full FiberSight page layout."""
     apply_theme()
     ui.dark_mode(True)
+    ui.add_body_html(ZOOM_HTML)
 
     # Per-page registry linking the image viewer and the scale sidebar (REQ-06).
     page: dict = {}
