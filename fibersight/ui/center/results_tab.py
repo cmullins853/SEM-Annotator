@@ -56,7 +56,7 @@ def build_results_tab() -> None:
             for kind, text, icon, tip in [
                 ('csv', 'Download CSV', 'download', 'Per-region measurements'),
                 ('annotated', 'Download annotated image', 'image', 'PNG with numbered regions'),
-                ('zip', 'Download all (ZIP)', 'folder_zip', 'CSV, annotated image and stats JSON'),
+                ('zip', 'Download all (ZIP)', 'folder_zip', 'CSV, stats JSON, annotated image, and the depth map and segmentation images'),
             ]:
                 ui.button(text, icon=icon, color=None, on_click=lambda k=kind: _download(k)).props(
                     'unelevated no-caps').classes('text-sm fs-btn-secondary').tooltip(tip) \

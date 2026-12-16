@@ -232,7 +232,9 @@ The batch rules (REQ-70, REQ-72–81) are in TODO.md Phase E.
   selected (B-04).
 - **F-66** Downloads (Results), enabled once a result has measurements: per-region CSV (MIC and
   min-Feret diameter, area, centroid), annotated PNG (regions tinted, outlined and numbered
-  as in the CSV) and a ZIP of both plus a stats JSON with the scale used. Built in memory by
+  as in the CSV) and a ZIP of both plus a stats JSON with the scale used and every picture the
+  Depth map and Segmentation tabs can show: plain image, depth map, removed pixels, regions
+  over the image, mask only (no depth pictures if depth masking was off). Built in memory by
   `/export/<kind>` from `STATE.result` and named after the image the result came from, not
   the selected one.
 
