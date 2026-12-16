@@ -63,6 +63,14 @@ A per-pixel estimate of how far each point lies from the viewer, used to separat
 **Depth threshold**:
 The cut-off on the depth map at or below which pixels are treated as background.
 
+**Top layer**:
+The pixels above the depth threshold, meaning the fibers nearest the viewer; with depth masking on, only these are measured.
+_Avoid_: Foreground (means fiber in the segmentation mask)
+
+**Fiber confidence**:
+The probability the model must reach before a pixel counts as fiber.
+_Avoid_: Probability threshold (in user-facing text)
+
 **Segmentation mask**:
 A binary image marking which pixels are fiber and which are not; it does not tell individual fibers apart.
 _Avoid_: Instance mask, label map
@@ -108,7 +116,10 @@ _Avoid_: Patchify, tiling
 The fraction of the image that SHF's patch budget covers.
 
 **Tile**:
-A fixed-size piece (1024 px, square unless the image is narrower than that in one direction) cut from a large SEM image so it can be processed in pieces; distinct from an SHF patch.
+A fixed-size square piece (1024 px by default) of an SEM image, processed on its own and blended with its neighbors; distinct from an SHF patch.
+
+**Tile seam**:
+A straight cut in the segmentation mask along a tile edge, where neighboring tiles disagree.
 
 ### Working with the app
 

@@ -7,8 +7,9 @@ Measure fiber diameters in SEM images. Two halves share this repo:
 - **ML research code** (`ml/`): the SAM-SHF segmentation model, training, and the
   command-line inference/diameter tools.
 
-They meet at one function, `fibersight/pipeline.py::run_pipeline`: Depth Anything V2
-masking → SHF segmentation (`ml/infer_images.py`) → MIC / min-Feret diameters. It needs
+They meet at one function, `fibersight/pipeline.py::run_pipeline`: Depth Anything V2 depth
+map → SHF segmentation (`ml/infer_images.py`), limited to the top layer by the depth mask →
+MIC / min-Feret diameters. It needs
 the weights in `weights/` (see weights/README.md); `uv sync` installs everything else.
 
 Docs:
